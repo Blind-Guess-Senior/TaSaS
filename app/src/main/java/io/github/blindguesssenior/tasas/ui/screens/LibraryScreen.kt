@@ -335,7 +335,7 @@ fun LibraryScreen(
                 FilterChip(
                     selected = state.filter.untaggedOnly,
                     onClick = onToggleUntaggedOnly,
-                    label = { Text("未打标签") }
+                    label = { Text("无标签") }
                 )
 
                 state.workspaceTags.forEach { tag ->

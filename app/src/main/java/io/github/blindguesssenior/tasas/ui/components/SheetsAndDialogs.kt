@@ -83,7 +83,7 @@ fun WorkspaceSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("工作区 (Workspaces)", style = MaterialTheme.typography.titleMedium)
+                Text("工作区", style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))

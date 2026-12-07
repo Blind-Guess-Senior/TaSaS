@@ -47,8 +47,7 @@ fun PermissionScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "为了自由选择并管理任意位置的本地文件（且不受系统 512 个单文件授权上限限制），请授予「所有文件访问权限」。\n\n" +
-                    "TaSaS 是纯本地 FOSS 软件，未声明任何网络权限，且所有标签仅保存在应用内部 SQLite 数据库中，绝不会修改您的原始文件。",
+                text = "TaSaS 需要「所有文件访问权限」来浏览和关联您选择的本地文件。\n\n所有标签信息仅保存在应用内部，不会修改您的原始文件。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

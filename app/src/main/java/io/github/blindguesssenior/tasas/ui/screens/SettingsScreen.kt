@@ -116,8 +116,8 @@ fun SettingsScreen(
             SectionHeader("数据与维护")
 
             ListItem(
-                headlineContent = { Text("导出 SQLite 数据库快照") },
-                supportingContent = { Text("使用 VACUUM INTO 生成一致性 .db 单文件备份") },
+                headlineContent = { Text("导出备份") },
+                supportingContent = { Text("将数据导出为本地备份文件") },
                 leadingContent = { Icon(Icons.Default.Backup, contentDescription = null) },
                 modifier = Modifier.clickable {
                     val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -125,29 +125,26 @@ fun SettingsScreen(
                 }
             )
             ListItem(
-                headlineContent = { Text("从 SQLite 快照恢复") },
-                supportingContent = { Text("校验完整性与表结构后替换当前数据库") },
+                headlineContent = { Text("恢复备份") },
+                supportingContent = { Text("从本地备份文件恢复数据") },
                 leadingContent = { Icon(Icons.Default.Restore, contentDescription = null) },
                 modifier = Modifier.clickable {
                     restoreLauncher.launch(arrayOf("*/*"))
                 }
             )
             ListItem(
-                headlineContent = { Text("扫描目录找回缺失文件") },
-                supportingContent = { Text("通过文件大小与抽样 Hash 混合指纹自动重新关联") },
+                headlineContent = { Text("找回缺失文件") },
+                supportingContent = { Text("扫描目录并重新关联已移动或重命名的文件") },
                 leadingContent = { Icon(Icons.Default.FindReplace, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onOpenRecoveryScan)
             )
 
             HorizontalDivider()
-            SectionHeader("关于 TaSaS")
+            SectionHeader("关于")
             ListItem(
-                headlineContent = { Text("TaSaS (Tag Space and Search)") },
+                headlineContent = { Text("TaSaS") },
                 supportingContent = {
-                    Text(
-                        "版本 ${BuildConfig.VERSION_NAME} · GPL-3.0 开源软件\n" +
-                            "纯本地运行 · 无 INTERNET 权限 · 原始文件零修改"
-                    )
+                    Text("版本 ${BuildConfig.VERSION_NAME} · GPL-3.0")
                 }
             )
         }

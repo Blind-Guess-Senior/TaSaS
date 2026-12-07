@@ -409,9 +409,9 @@ class MainViewModel(
             try {
                 val count = repo.recoverMissingFilesInDirectory(rootDir)
                 if (count > 0) {
-                    showMessage("通过指纹成功找回 $count 个缺失文件")
+                    showMessage("已找回 $count 个缺失文件")
                 } else {
-                    showMessage("在所选目录中未找到匹配指纹的缺失文件")
+                    showMessage("未在所选目录中找到匹配的缺失文件")
                 }
             } finally {
                 _isBusy.value = false
@@ -426,7 +426,7 @@ class MainViewModel(
             _isBusy.value = true
             try {
                 backupManager.exportBackup(uri)
-                    .onSuccess { showMessage("SQLite 数据库快照已导出") }
+                    .onSuccess { showMessage("备份已导出") }
                     .onFailure { showMessage("导出失败: ${it.message}") }
             } finally {
                 _isBusy.value = false
@@ -444,7 +444,7 @@ class MainViewModel(
                         prefsRepo.setActiveWorkspaceId(wsId)
                         _filter.value = LibraryFilterState()
                         _selectedFileIds.value = emptySet()
-                        showMessage("数据库快照已恢复")
+                        showMessage("备份已恢复")
                     }
                     .onFailure { showMessage("恢复失败: ${it.message}") }
             } finally {
