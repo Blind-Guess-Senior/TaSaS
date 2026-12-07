@@ -1,0 +1,633 @@
+package io.github.blindguesssenior.tasas.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import io.github.blindguesssenior.tasas.data.repository.FileItem
+import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
+import io.github.blindguesssenior.tasas.data.repository.TagItem
+import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WorkspaceSheet(
+    workspaces: List<WorkspaceItem>,
+    activeWorkspaceId: Long?,
+    onDismiss: () -> Unit,
+    onSelect: (Long) -> Unit,
+    onCreate: (String) -> Unit,
+    onRename: (Long, String) -> Unit,
+    onDelete: (Long) -> Unit
+) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renamingWorkspace by remember { mutableStateOf<WorkspaceItem?>(null) }
+    var deletingWorkspace by remember { mutableStateOf<WorkspaceItem?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("工作区 (Workspaces)", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { showCreateDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("新建")
+                }
+            }
+            HorizontalDivider()
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                items(workspaces, key = { it.id }) { ws ->
+                    val isActive = ws.id == activeWorkspaceId
+                    ListItem(
+                        headlineContent = { Text(ws.name) },
+                        supportingContent = { Text("${ws.fileCount} 个文件") },
+                        leadingContent = {
+                            if (isActive) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = "Active",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        },
+                        trailingContent = {
+                            Row {
+                                IconButton(onClick = { renamingWorkspace = ws }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "重命名")
+                                }
+                                if (workspaces.size > 1) {
+                                    IconButton(onClick = { deletingWorkspace = ws }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "删除")
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.clickable {
+                            onSelect(ws.id)
+                            onDismiss()
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (showCreateDialog) {
+        TextInputDialog(
+            title = "新建工作区",
+            label = "名称",
+            initialValue = "",
+            onDismiss = { showCreateDialog = false },
+            onConfirm = {
+                onCreate(it)
+                showCreateDialog = false
+            }
+        )
+    }
+
+    renamingWorkspace?.let { ws ->
+        TextInputDialog(
+            title = "重命名工作区",
+            label = "新名称",
+            initialValue = ws.name,
+            onDismiss = { renamingWorkspace = null },
+            onConfirm = {
+                onRename(ws.id, it)
+                renamingWorkspace = null
+            }
+        )
+    }
+
+    deletingWorkspace?.let { ws ->
+        AlertDialog(
+            onDismissRequest = { deletingWorkspace = null },
+            title = { Text("删除工作区「${ws.name}」？") },
+            text = { Text("仅删除该工作区内的管理记录和标签关联，磁盘上的原始文件不会受到任何影响。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDelete(ws.id)
+                    deletingWorkspace = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingWorkspace = null }) { Text("取消") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SingleFileTagSheet(
+    file: FileItem,
+    workspaceTags: List<TagItem>,
+    allGlobalTags: List<TagItem>,
+    onDismiss: () -> Unit,
+    onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
+    onSaveTags: (Set<Long>) -> Unit
+) {
+    var selectedIds by remember(file.id) { mutableStateOf(file.tags.map { it.id }.toSet()) }
+    var newTagName by remember { mutableStateOf("") }
+
+    // Suggest existing global tags only when user is actively typing, so unrelated tags
+    // never pollute the workspace view.
+    val suggestions = remember(newTagName, allGlobalTags, workspaceTags) {
+        val q = newTagName.trim()
+        if (q.isEmpty()) {
+            emptyList()
+        } else {
+            val wsIds = workspaceTags.map { it.id }.toSet()
+            allGlobalTags.filter {
+                it.id !in wsIds && it.name.contains(q, ignoreCase = true)
+            }.take(5)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "为「${file.displayName}」设置标签",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = newTagName,
+                    onValueChange = { newTagName = it },
+                    label = { Text("新建或复用标签") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    enabled = newTagName.trim().isNotEmpty(),
+                    onClick = {
+                        val name = newTagName.trim()
+                        onCreateOrAttachTag(name, null) { tagId ->
+                            selectedIds = selectedIds + tagId
+                        }
+                        newTagName = ""
+                    }
+                ) {
+                    Text("添加")
+                }
+            }
+
+            if (suggestions.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    suggestions.forEach { tag ->
+                        AssistChip(
+                            onClick = {
+                                onCreateOrAttachTag(tag.name, tag.colorArgb) { tagId ->
+                                    selectedIds = selectedIds + tagId
+                                }
+                                newTagName = ""
+                            },
+                            label = { Text("复用全局: ${tag.name}") }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            if (workspaceTags.isEmpty()) {
+                Text(
+                    text = "当前工作区暂无标签，请在上方输入创建。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    workspaceTags.forEach { tag ->
+                        val checked = tag.id in selectedIds
+                        FilterChip(
+                            selected = checked,
+                            onClick = {
+                                selectedIds = if (checked) selectedIds - tag.id else selectedIds + tag.id
+                            },
+                            label = { Text(tag.name) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(tag.colorArgb))
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    onSaveTags(selectedIds)
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("保存标签")
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BatchTagSheet(
+    selectedCount: Int,
+    workspaceTags: List<TagItem>,
+    onDismiss: () -> Unit,
+    onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
+    onBatchAddTag: (Long) -> Unit,
+    onBatchRemoveTag: (Long) -> Unit
+) {
+    var newTagName by remember { mutableStateOf("") }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text("批量标签操作（已选 $selectedCount 个文件）", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = newTagName,
+                    onValueChange = { newTagName = it },
+                    label = { Text("新建并批量打上标签") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    enabled = newTagName.trim().isNotEmpty(),
+                    onClick = {
+                        val name = newTagName.trim()
+                        onCreateOrAttachTag(name, null) { tagId ->
+                            onBatchAddTag(tagId)
+                        }
+                        newTagName = ""
+                    }
+                ) {
+                    Text("添加")
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                items(workspaceTags, key = { it.id }) { tag ->
+                    ListItem(
+                        headlineContent = { Text(tag.name) },
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(tag.colorArgb))
+                            )
+                        },
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { onBatchAddTag(tag.id) }) {
+                                    Text("+ 打标")
+                                }
+                                TextButton(onClick = { onBatchRemoveTag(tag.id) }) {
+                                    Text("- 移除")
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TagManagerSheet(
+    workspaceName: String,
+    workspaceTags: List<TagItem>,
+    onDismiss: () -> Unit,
+    onCreateTag: (String, Int) -> Unit,
+    onUpdateTag: (Long, String, Int) -> Unit,
+    onRemoveTagFromWorkspace: (Long) -> Unit
+) {
+    var editingTag by remember { mutableStateOf<TagItem?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("管理「$workspaceName」标签", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { showCreate = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("新建标签")
+                }
+            }
+            HorizontalDivider()
+
+            if (workspaceTags.isEmpty()) {
+                Text(
+                    text = "该工作区还没有标签。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    items(workspaceTags, key = { it.id }) { tag ->
+                        ListItem(
+                            headlineContent = { Text(tag.name) },
+                            supportingContent = { Text("${tag.fileCount} 个文件") },
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(tag.colorArgb))
+                                )
+                            },
+                            trailingContent = {
+                                Row {
+                                    IconButton(onClick = { editingTag = tag }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "编辑")
+                                    }
+                                    IconButton(onClick = { onRemoveTagFromWorkspace(tag.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "从此工作区移除")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (showCreate) {
+        TagEditDialog(
+            title = "新建标签",
+            initialName = "",
+            initialColor = TagColorPalette.colors.first(),
+            onDismiss = { showCreate = false },
+            onConfirm = { name, color ->
+                onCreateTag(name, color)
+                showCreate = false
+            }
+        )
+    }
+
+    editingTag?.let { tag ->
+        TagEditDialog(
+            title = "编辑标签（全局同步名称与颜色）",
+            initialName = tag.name,
+            initialColor = tag.colorArgb,
+            onDismiss = { editingTag = null },
+            onConfirm = { name, color ->
+                onUpdateTag(tag.id, name, color)
+                editingTag = null
+            }
+        )
+    }
+}
+
+@Composable
+fun AddToWorkspaceDialog(
+    workspaces: List<WorkspaceItem>,
+    activeWorkspaceId: Long?,
+    onDismiss: () -> Unit,
+    onTargetSelected: (Long) -> Unit
+) {
+    val candidates = workspaces.filter { it.id != activeWorkspaceId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加到其他工作区") },
+        text = {
+            if (candidates.isEmpty()) {
+                Text("暂无其他工作区，请先新建一个工作区。")
+            } else {
+                Column {
+                    candidates.forEach { ws ->
+                        ListItem(
+                            headlineContent = { Text(ws.name) },
+                            supportingContent = { Text("${ws.fileCount} 个文件") },
+                            modifier = Modifier.clickable {
+                                onTargetSelected(ws.id)
+                                onDismiss()
+                            }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+@Composable
+private fun TextInputDialog(
+    title: String,
+    label: String,
+    initialValue: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var text by remember { mutableStateOf(initialValue) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(label) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = text.trim().isNotEmpty(),
+                onClick = { onConfirm(text.trim()) }
+            ) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+private fun TagEditDialog(
+    title: String,
+    initialName: String,
+    initialColor: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Int) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var selectedColor by remember { mutableIntStateOf(initialColor) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("标签名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TagColorPalette.colors.forEach { argb ->
+                        val isSelected = argb == selectedColor
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            3.dp,
+                                            MaterialTheme.colorScheme.onSurface,
+                                            CircleShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { selectedColor = argb },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.trim().isNotEmpty(),
+                onClick = { onConfirm(name.trim(), selectedColor) }
+            ) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
