@@ -1,0 +1,13 @@
+TaSaS (Tag Space and Search) is a purely local, offline-only file tagging application for Android.
+
+Features:
+- Non-destructive tagging: tags and workspaces live solely in an internal SQLite database; your local files are never modified, renamed, or moved.
+- File-first flat organization: pick individual files or recursively import folders without folder hierarchy clutter.
+- Workspaces with isolated tag views: a file can belong to multiple workspaces with independent tags, while sharing global tag identity for optional cross-workspace search.
+- Fast #tag search: use #tag syntax to filter strictly by tags, combine with filename terms, and switch AND/OR matching.
+- Custom per-file tag ordering and optional user-chosen tag colors.
+- Thumbnails for images, videos, and PDFs.
+- Hybrid file fingerprinting to recover missing files moved or renamed externally.
+- Atomic SQLite database backup and verified restore.
+- Material 3 UI with dynamic colors and Material You themed icon.
+- Zero network permissions (no INTERNET permission declared).

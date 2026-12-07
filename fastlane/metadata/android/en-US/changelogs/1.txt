@@ -1,0 +1,9 @@
+Initial v0.1.0 release:
+- Local file & folder import with flat file-first browsing (list & grid views)
+- Workspaces with isolated tag views and optional cross-workspace search
+- First-class tagging with #tag search syntax, AND/OR filtering, batch tagging, and custom per-file tag ordering
+- Image, video, and PDF thumbnails
+- Fingerprint-based broken-link recovery
+- Atomic SQLite backup & restore
+- Material 3 UI with Material You themed icon
+- English & Simplified Chinese localization
