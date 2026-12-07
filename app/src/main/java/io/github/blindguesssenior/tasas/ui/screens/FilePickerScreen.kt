@@ -1,6 +1,7 @@
 package io.github.blindguesssenior.tasas.ui.screens
 
 import android.os.Environment
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +18,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.SubdirectoryArrowLeft
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -30,8 +32,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +69,28 @@ fun FilePickerScreen(
     var currentDir by remember { mutableStateOf(rootStorage) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+    val canGoUp = currentDir.absolutePath != rootStorage.absolutePath && currentDir.parentFile != null
+
+    // Intercept system back button to go up one directory first
+    BackHandler(enabled = canGoUp) {
+        currentDir.parentFile?.let { currentDir = it }
+    }
+
+    val breadcrumbs = remember(currentDir, rootStorage) {
+        val segments = mutableListOf<Pair<String, File>>()
+        val rootPath = rootStorage.absolutePath
+        val rel = currentDir.absolutePath.removePrefix(rootPath).trimStart(File.separatorChar)
+        segments.add("内部存储" to rootStorage)
+        if (rel.isNotEmpty()) {
+            var acc = rootStorage
+            rel.split(File.separatorChar).filter { it.isNotEmpty() }.forEach { part ->
+                acc = File(acc, part)
+                segments.add(part to acc)
+            }
+        }
+        segments
+    }
+
     val entries = remember(currentDir) {
         val children = currentDir.listFiles().orEmpty()
             .filter { !it.name.startsWith(".") }
@@ -72,21 +99,33 @@ fun FilePickerScreen(
         dirs + files
     }
 
-    val currentDirFiles = remember(entries) { entries.filter { it.isFile } }
+    val selectedCountSummary = remember(selectedPaths) {
+        var dirCount = 0
+        var fileCount = 0
+        selectedPaths.forEach { path ->
+            val f = File(path)
+            if (f.isDirectory) dirCount++ else fileCount++
+        }
+        buildList {
+            if (fileCount > 0) add("$fileCount 个文件")
+            if (dirCount > 0) add("$dirCount 个文件夹")
+        }.joinToString("、")
+    }
 
     val quickDirs = remember(rootStorage) {
-        listOf("Internal", "Download", "Documents", "Pictures", "DCIM", "Movies")
-            .map { name ->
-                val dir = if (name == "Internal") rootStorage else File(rootStorage, name)
-                name to dir
-            }
-            .filter { it.second.exists() && it.second.isDirectory }
+        listOf(
+            "Download" to File(rootStorage, "Download"),
+            "Documents" to File(rootStorage, "Documents"),
+            "Pictures" to File(rootStorage, "Pictures"),
+            "DCIM" to File(rootStorage, "DCIM"),
+            "Movies" to File(rootStorage, "Movies")
+        ).filter { it.second.exists() && it.second.isDirectory }
     }
 
     val title = when (mode) {
-        PickerMode.IMPORT_FILES -> "选择文件导入 (${selectedPaths.size})"
-        PickerMode.RELINK_SINGLE_FILE -> "选择新文件重新关联"
-        PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> "选择扫描找回目录"
+        PickerMode.IMPORT_FILES -> "导入文件或文件夹"
+        PickerMode.RELINK_SINGLE_FILE -> "选择文件重新关联"
+        PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> "选择要扫描的目录"
     }
 
     Scaffold(
@@ -95,77 +134,84 @@ fun FilePickerScreen(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "关闭")
                     }
                 },
                 actions = {
-                    if (currentDir.absolutePath != rootStorage.absolutePath && currentDir.parentFile != null) {
-                        IconButton(onClick = { currentDir = currentDir.parentFile!! }) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "上级目录")
-                        }
-                    }
-                    if (mode == PickerMode.IMPORT_FILES && currentDirFiles.isNotEmpty()) {
+                    if (mode == PickerMode.IMPORT_FILES && entries.isNotEmpty()) {
                         IconButton(onClick = {
-                            val dirFilePaths = currentDirFiles.map { it.absolutePath }.toSet()
-                            val allSelected = dirFilePaths.all { it in selectedPaths }
+                            val allPaths = entries.map { it.absolutePath }.toSet()
+                            val allSelected = allPaths.all { it in selectedPaths }
                             selectedPaths = if (allSelected) {
-                                selectedPaths - dirFilePaths
+                                selectedPaths - allPaths
                             } else {
-                                selectedPaths + dirFilePaths
+                                selectedPaths + allPaths
                             }
                         }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "全选当前目录文件")
+                            Icon(Icons.Default.SelectAll, contentDescription = "全选当前目录")
                         }
                     }
                 }
             )
         },
         bottomBar = {
-            when (mode) {
-                PickerMode.IMPORT_FILES -> {
-                    if (selectedPaths.isNotEmpty()) {
+            Surface(tonalElevation = 3.dp) {
+                when (mode) {
+                    PickerMode.IMPORT_FILES -> {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.End
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (selectedPaths.isEmpty()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onFilesPicked(listOf(currentDir))
+                                        onNavigateBack()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("导入当前文件夹内全部文件")
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        onFilesPicked(selectedPaths.map { File(it) })
+                                        onNavigateBack()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("导入已选（$selectedCountSummary）")
+                                }
+                            }
+                        }
+                    }
+
+                    PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
                             Button(
                                 onClick = {
-                                    onFilesPicked(selectedPaths.map { File(it) })
+                                    onDirectoryPicked(currentDir)
                                     onNavigateBack()
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("导入 ${selectedPaths.size} 个文件")
+                                Text("扫描此目录找回缺失文件")
                             }
                         }
                     }
-                }
 
-                PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                onDirectoryPicked(currentDir)
-                                onNavigateBack()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("扫描此目录找回缺失文件")
-                        }
-                    }
+                    PickerMode.RELINK_SINGLE_FILE -> Unit
                 }
-
-                PickerMode.RELINK_SINGLE_FILE -> Unit
             }
         }
     ) { innerPadding ->
@@ -174,45 +220,113 @@ fun FilePickerScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            // Quick directory shortcuts when at root
+            if (currentDir.absolutePath == rootStorage.absolutePath && quickDirs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickDirs.forEach { (label, dir) ->
+                        AssistChip(
+                            onClick = { currentDir = dir },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
+            // Interactive breadcrumb bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                quickDirs.forEach { (label, dir) ->
-                    AssistChip(
+                breadcrumbs.forEachIndexed { index, (label, dir) ->
+                    if (index > 0) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    TextButton(
                         onClick = { currentDir = dir },
-                        label = { Text(label) }
-                    )
+                        enabled = index != breadcrumbs.lastIndex
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (index == breadcrumbs.lastIndex) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
                 }
             }
-
-            Text(
-                text = currentDir.absolutePath.removePrefix(rootStorage.absolutePath).ifEmpty { "/" },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
             HorizontalDivider()
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
+                if (canGoUp) {
+                    item(key = "__parent__") {
+                        ListItem(
+                            headlineContent = { Text(".. 返回上一级") },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.Default.SubdirectoryArrowLeft,
+                                    contentDescription = "返回上一级",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                currentDir.parentFile?.let { currentDir = it }
+                            }
+                        )
+                    }
+                }
+
                 items(entries, key = { it.absolutePath }) { entry ->
                     if (entry.isDirectory) {
+                        val isChecked = entry.absolutePath in selectedPaths
                         ListItem(
                             headlineContent = {
                                 Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
+                            supportingContent = if (mode == PickerMode.IMPORT_FILES) {
+                                { Text("文件夹（勾选可整夹导入）", style = MaterialTheme.typography.bodySmall) }
+                            } else {
+                                null
+                            },
                             leadingContent = {
                                 Icon(
                                     imageVector = Icons.Default.Folder,
-                                    contentDescription = "Folder",
+                                    contentDescription = "文件夹",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(36.dp)
                                 )
+                            },
+                            trailingContent = if (mode == PickerMode.IMPORT_FILES) {
+                                {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedPaths = if (checked) {
+                                                selectedPaths + entry.absolutePath
+                                            } else {
+                                                selectedPaths - entry.absolutePath
+                                            }
+                                        }
+                                    )
+                                }
+                            } else {
+                                null
                             },
                             modifier = Modifier.clickable { currentDir = entry }
                         )

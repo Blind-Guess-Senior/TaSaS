@@ -192,9 +192,25 @@ class TaSaSRepository(
 
     suspend fun importFiles(workspaceId: Long, files: List<File>): Int =
         withContext(Dispatchers.IO) {
-            var importedCount = 0
-            val validFiles = files.filter { it.exists() && it.isFile }
+            val collected = linkedMapOf<String, File>()
+
+            fun collect(entry: File, depth: Int = 0) {
+                if (!entry.exists() || depth > 16) return
+                if (entry.isDirectory) {
+                    entry.listFiles().orEmpty()
+                        .filter { !it.name.startsWith(".") }
+                        .forEach { collect(it, depth + 1) }
+                } else if (entry.isFile) {
+                    val canonical = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
+                    collected.putIfAbsent(canonical, entry)
+                }
+            }
+
+            files.forEach { collect(it) }
+            val validFiles = collected.values.toList()
             if (validFiles.isEmpty()) return@withContext 0
+
+            var importedCount = 0
 
             val prepared = validFiles.map { file ->
                 val canonicalPath = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)

@@ -149,4 +149,23 @@ class TaSaSRepositoryTest {
         assertEquals(relocated.canonicalPath, after.filePath)
         assertEquals(listOf("Favorite"), after.tags.map { it.name })
     }
+
+    @Test
+    fun importDirectoryCollectsNestedFilesFlatlyAndSkipsHidden() = runTest {
+        val ws = repo.createWorkspace("Books").getOrThrow()
+        val root = tempFolder.newFolder("library")
+        val sub = File(root, "sci-fi").apply { mkdirs() }
+        val hiddenDir = File(root, ".hidden").apply { mkdirs() }
+
+        File(root, "top.pdf").writeText("a")
+        File(sub, "dune.epub").writeText("b")
+        File(root, ".secret").writeText("c")
+        File(hiddenDir, "ignored.txt").writeText("d")
+
+        val imported = repo.importFiles(ws, listOf(root))
+        assertEquals(2, imported)
+
+        val names = repo.observeWorkspaceFiles(ws).first().map { it.displayName }.toSet()
+        assertEquals(setOf("top.pdf", "dune.epub"), names)
+    }
 }
