@@ -1,0 +1,229 @@
+package io.github.blindguesssenior.tasas.data.local.dao
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
+import kotlinx.coroutines.flow.Flow
+
+data class WorkspaceFileRow(
+    val id: Long,
+    @ColumnInfo(name = "file_path")
+    val filePath: String,
+    @ColumnInfo(name = "display_name")
+    val displayName: String,
+    @ColumnInfo(name = "mime_type")
+    val mimeType: String,
+    @ColumnInfo(name = "size_bytes")
+    val sizeBytes: Long,
+    @ColumnInfo(name = "partial_hash")
+    val partialHash: String,
+    @ColumnInfo(name = "last_modified")
+    val lastModified: Long,
+    @ColumnInfo(name = "workspace_added_at")
+    val workspaceAddedAt: Long
+)
+
+data class FileTagRow(
+    @ColumnInfo(name = "workspace_id")
+    val workspaceId: Long,
+    @ColumnInfo(name = "file_id")
+    val fileId: Long,
+    @ColumnInfo(name = "tag_id")
+    val tagId: Long,
+    @ColumnInfo(name = "tag_name")
+    val tagName: String,
+    @ColumnInfo(name = "color_argb")
+    val colorArgb: Int
+)
+
+data class GlobalFileRow(
+    @ColumnInfo(name = "workspace_id")
+    val workspaceId: Long,
+    @ColumnInfo(name = "workspace_name")
+    val workspaceName: String,
+    val id: Long,
+    @ColumnInfo(name = "file_path")
+    val filePath: String,
+    @ColumnInfo(name = "display_name")
+    val displayName: String,
+    @ColumnInfo(name = "mime_type")
+    val mimeType: String,
+    @ColumnInfo(name = "size_bytes")
+    val sizeBytes: Long,
+    @ColumnInfo(name = "partial_hash")
+    val partialHash: String,
+    @ColumnInfo(name = "last_modified")
+    val lastModified: Long,
+    @ColumnInfo(name = "workspace_added_at")
+    val workspaceAddedAt: Long
+)
+
+@Dao
+interface FileDao {
+
+    @Query(
+        """
+        SELECT f.id, f.file_path, f.display_name, f.mime_type, f.size_bytes,
+               f.partial_hash, f.last_modified, wf.added_at AS workspace_added_at
+        FROM workspace_files wf
+        INNER JOIN managed_files f ON f.id = wf.file_id
+        WHERE wf.workspace_id = :workspaceId
+        """
+    )
+    fun observeWorkspaceFiles(workspaceId: Long): Flow<List<WorkspaceFileRow>>
+
+    @Query(
+        """
+        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb
+        FROM workspace_file_tags wft
+        INNER JOIN tags t ON t.id = wft.tag_id
+        WHERE wft.workspace_id = :workspaceId
+        ORDER BY t.name COLLATE NOCASE ASC
+        """
+    )
+    fun observeWorkspaceFileTags(workspaceId: Long): Flow<List<FileTagRow>>
+
+    @Query(
+        """
+        SELECT w.id AS workspace_id, w.name AS workspace_name,
+               f.id, f.file_path, f.display_name, f.mime_type, f.size_bytes,
+               f.partial_hash, f.last_modified, wf.added_at AS workspace_added_at
+        FROM workspace_files wf
+        INNER JOIN workspaces w ON w.id = wf.workspace_id
+        INNER JOIN managed_files f ON f.id = wf.file_id
+        """
+    )
+    fun observeAllWorkspaceFiles(): Flow<List<GlobalFileRow>>
+
+    @Query(
+        """
+        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb
+        FROM workspace_file_tags wft
+        INNER JOIN tags t ON t.id = wft.tag_id
+        ORDER BY t.name COLLATE NOCASE ASC
+        """
+    )
+    fun observeAllFileTags(): Flow<List<FileTagRow>>
+
+    @Query(
+        """
+        SELECT wf.file_id
+        FROM workspace_files wf
+        INNER JOIN workspace_file_tags wft
+            ON wft.workspace_id = wf.workspace_id AND wft.file_id = wf.file_id
+        WHERE wf.workspace_id = :workspaceId AND wft.tag_id IN (:tagIds)
+        GROUP BY wf.file_id
+        HAVING COUNT(DISTINCT wft.tag_id) = :tagCount
+        """
+    )
+    suspend fun getFileIdsMatchingAllTags(
+        workspaceId: Long,
+        tagIds: List<Long>,
+        tagCount: Int
+    ): List<Long>
+
+    @Query(
+        """
+        SELECT DISTINCT wf.file_id
+        FROM workspace_files wf
+        INNER JOIN workspace_file_tags wft
+            ON wft.workspace_id = wf.workspace_id AND wft.file_id = wf.file_id
+        WHERE wf.workspace_id = :workspaceId AND wft.tag_id IN (:tagIds)
+        """
+    )
+    suspend fun getFileIdsMatchingAnyTag(
+        workspaceId: Long,
+        tagIds: List<Long>
+    ): List<Long>
+
+    @Query(
+        """
+        SELECT wf.file_id
+        FROM workspace_files wf
+        LEFT JOIN workspace_file_tags wft
+            ON wft.workspace_id = wf.workspace_id AND wft.file_id = wf.file_id
+        WHERE wf.workspace_id = :workspaceId AND wft.tag_id IS NULL
+        """
+    )
+    suspend fun getUntaggedFileIds(workspaceId: Long): List<Long>
+
+    @Query("SELECT * FROM managed_files WHERE file_path = :filePath LIMIT 1")
+    suspend fun findByPath(filePath: String): ManagedFileEntity?
+
+    @Query("SELECT * FROM managed_files WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ManagedFileEntity?
+
+    @Query("SELECT * FROM managed_files")
+    suspend fun getAllFiles(): List<ManagedFileEntity>
+
+    @Query("SELECT * FROM managed_files WHERE size_bytes = :sizeBytes AND partial_hash = :partialHash")
+    suspend fun findByFingerprint(sizeBytes: Long, partialHash: String): List<ManagedFileEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertFile(file: ManagedFileEntity): Long
+
+    @Query(
+        """
+        UPDATE managed_files
+        SET file_path = :newPath,
+            display_name = :displayName,
+            mime_type = :mimeType,
+            size_bytes = :sizeBytes,
+            partial_hash = :partialHash,
+            last_modified = :lastModified
+        WHERE id = :fileId
+        """
+    )
+    suspend fun updateFileMetadata(
+        fileId: Long,
+        newPath: String,
+        displayName: String,
+        mimeType: String,
+        sizeBytes: Long,
+        partialHash: String,
+        lastModified: Long
+    )
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertWorkspaceFile(workspaceFile: WorkspaceFileEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertWorkspaceFileTag(workspaceFileTag: WorkspaceFileTagEntity)
+
+    @Query(
+        """
+        DELETE FROM workspace_file_tags
+        WHERE workspace_id = :workspaceId AND file_id = :fileId AND tag_id = :tagId
+        """
+    )
+    suspend fun deleteWorkspaceFileTag(workspaceId: Long, fileId: Long, tagId: Long)
+
+    @Query(
+        """
+        DELETE FROM workspace_file_tags
+        WHERE workspace_id = :workspaceId AND file_id = :fileId
+        """
+    )
+    suspend fun deleteAllTagsForFileInWorkspace(workspaceId: Long, fileId: Long)
+
+    @Query(
+        """
+        DELETE FROM workspace_files
+        WHERE workspace_id = :workspaceId AND file_id = :fileId
+        """
+    )
+    suspend fun deleteWorkspaceFile(workspaceId: Long, fileId: Long)
+
+    @Query(
+        """
+        DELETE FROM managed_files
+        WHERE id NOT IN (SELECT DISTINCT file_id FROM workspace_files)
+        """
+    )
+    suspend fun deleteOrphanFiles()
+}
