@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -25,17 +24,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FindReplace
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,17 +59,22 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +97,7 @@ import io.github.blindguesssenior.tasas.ui.components.WorkspaceSheet
 import io.github.blindguesssenior.tasas.ui.viewmodel.LibraryUiState
 import io.github.blindguesssenior.tasas.util.FileActions
 import io.github.blindguesssenior.tasas.util.MimeUtils
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,328 +132,402 @@ fun LibraryScreen(
     onBatchRemoveTag: (Collection<Long>, Long) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
     var showWorkspaceSheet by remember { mutableStateOf(false) }
     var showTagManagerSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var showInlineSearch by remember { mutableStateOf(false) }
     var taggingFile by remember { mutableStateOf<FileItem?>(null) }
     var showBatchTagSheet by remember { mutableStateOf(false) }
     var addToWorkspaceFileIds by remember { mutableStateOf<Collection<Long>?>(null) }
 
     val inSelectionMode = state.selectedFileIds.isNotEmpty()
 
-    Scaffold(
-        topBar = {
-            if (inSelectionMode) {
-                TopAppBar(
-                    title = { Text("已选 ${state.selectedFileIds.size} 项") },
-                    navigationIcon = {
-                        IconButton(onClick = onClearSelection) {
-                            Icon(Icons.Default.Close, contentDescription = "取消多选")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = onSelectAllVisible) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "全选")
-                        }
-                        IconButton(onClick = { showBatchTagSheet = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "批量打标签")
-                        }
-                        IconButton(onClick = { addToWorkspaceFileIds = state.selectedFileIds.toList() }) {
-                            Icon(Icons.Default.DriveFileMove, contentDescription = "加入其他工作区")
-                        }
-                        IconButton(onClick = { onRemoveFiles(state.selectedFileIds.toList()) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "移出当前工作区")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !inSelectionMode,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "TaSaS",
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                     )
-                )
-            } else {
-                TopAppBar(
-                    title = {
-                        TextButton(onClick = { showWorkspaceSheet = true }) {
-                            Text(
-                                text = state.activeWorkspace?.name ?: "TaSaS",
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "切换工作区")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = onOpenGlobalSearch) {
-                            Icon(Icons.Default.Search, contentDescription = "跨工作区搜索")
-                        }
-                        IconButton(onClick = { showTagManagerSheet = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "管理当前工作区标签")
-                        }
-                        IconButton(onClick = {
-                            val next = if (state.preferences.viewMode == ViewMode.LIST) {
-                                ViewMode.GRID
-                            } else {
-                                ViewMode.LIST
+
+                    Text(
+                        text = "工作区",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                    )
+
+                    state.workspaces.forEach { ws ->
+                        NavigationDrawerItem(
+                            label = {
+                                Text(ws.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            badge = { Text("${ws.fileCount}") },
+                            icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                            selected = ws.id == state.activeWorkspace?.id,
+                            onClick = {
+                                onSelectWorkspace(ws.id)
+                                scope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                        )
+                    }
+
+                    NavigationDrawerItem(
+                        label = { Text("管理工作区") },
+                        icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showWorkspaceSheet = true
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                    NavigationDrawerItem(
+                        label = { Text("标签管理") },
+                        badge = {
+                            if (state.workspaceTags.isNotEmpty()) {
+                                Text("${state.workspaceTags.size}")
                             }
-                            onSetViewMode(next)
-                        }) {
-                            Icon(
-                                imageVector = if (state.preferences.viewMode == ViewMode.LIST) {
-                                    Icons.Default.GridView
-                                } else {
-                                    Icons.AutoMirrored.Filled.ViewList
-                                },
-                                contentDescription = "切换视图"
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { showSortMenu = true }) {
-                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                SortOrder.entries.forEach { order ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                when (order) {
-                                                    SortOrder.NAME_ASC -> "按名称 A→Z"
-                                                    SortOrder.ADDED_DESC -> "按添加时间（新→旧）"
-                                                    SortOrder.MODIFIED_DESC -> "按修改时间（新→旧）"
-                                                    SortOrder.SIZE_DESC -> "按大小（大→小）"
-                                                }
-                                            )
-                                        },
-                                        onClick = {
-                                            onSetSortOrder(order)
-                                            showSortMenu = false
-                                        }
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(if (showInlineSearch) "隐藏当前区过滤框" else "当前区文件名过滤") },
-                                    onClick = {
-                                        showInlineSearch = !showInlineSearch
-                                        if (!showInlineSearch) onUpdateQuery("")
-                                        showSortMenu = false
-                                    }
+                        },
+                        icon = { Icon(Icons.AutoMirrored.Filled.Label, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showTagManagerSheet = true
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+
+                    NavigationDrawerItem(
+                        label = { Text("找回缺失文件") },
+                        badge = {
+                            if (state.missingFileCount > 0) {
+                                Text(
+                                    text = "${state.missingFileCount}",
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
-                        }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "设置")
-                        }
-                    }
-                )
-            }
-        },
-        floatingActionButton = {
-            if (!inSelectionMode) {
-                FloatingActionButton(onClick = onOpenImportPicker) {
-                    Icon(Icons.Default.Add, contentDescription = "导入文件")
+                        },
+                        icon = { Icon(Icons.Default.FindReplace, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenRecoveryScanPicker()
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                    NavigationDrawerItem(
+                        label = { Text("设置") },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenSettings()
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
                 }
             }
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (state.isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    ) {
+        Scaffold(
+            topBar = {
+                if (inSelectionMode) {
+                    TopAppBar(
+                        title = { Text("已选 ${state.selectedFileIds.size} 项") },
+                        navigationIcon = {
+                            IconButton(onClick = onClearSelection) {
+                                Icon(Icons.Default.Close, contentDescription = "取消多选")
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = onSelectAllVisible) {
+                                Icon(Icons.Default.SelectAll, contentDescription = "全选")
+                            }
+                            IconButton(onClick = { showBatchTagSheet = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "批量打标签")
+                            }
+                            IconButton(onClick = { addToWorkspaceFileIds = state.selectedFileIds.toList() }) {
+                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "加入其他工作区")
+                            }
+                            IconButton(onClick = { onRemoveFiles(state.selectedFileIds.toList()) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "移出当前工作区")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    )
+                } else {
+                    TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Default.Menu, contentDescription = "打开侧边栏")
+                            }
+                        },
+                        title = {
+                            Text(
+                                text = state.activeWorkspace?.name ?: "TaSaS",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        actions = {
+                            IconButton(onClick = onOpenGlobalSearch) {
+                                Icon(Icons.Default.Search, contentDescription = "搜索")
+                            }
+                            IconButton(onClick = {
+                                val next = if (state.preferences.viewMode == ViewMode.LIST) {
+                                    ViewMode.GRID
+                                } else {
+                                    ViewMode.LIST
+                                }
+                                onSetViewMode(next)
+                            }) {
+                                Icon(
+                                    imageVector = if (state.preferences.viewMode == ViewMode.LIST) {
+                                        Icons.Default.GridView
+                                    } else {
+                                        Icons.AutoMirrored.Filled.ViewList
+                                    },
+                                    contentDescription = "切换视图"
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
+                                }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    SortOrder.entries.forEach { order ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    when (order) {
+                                                        SortOrder.NAME_ASC -> "按名称 A→Z"
+                                                        SortOrder.ADDED_DESC -> "按添加时间（新→旧）"
+                                                        SortOrder.MODIFIED_DESC -> "按修改时间（新→旧）"
+                                                        SortOrder.SIZE_DESC -> "按大小（大→小）"
+                                                    }
+                                                )
+                                            },
+                                            onClick = {
+                                                onSetSortOrder(order)
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+            },
+            floatingActionButton = {
+                if (!inSelectionMode) {
+                    FloatingActionButton(onClick = onOpenImportPicker) {
+                        Icon(Icons.Default.Add, contentDescription = "导入文件")
+                    }
+                }
             }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (state.isBusy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
 
-            if (state.missingFileCount > 0) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                if (state.missingFileCount > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "检测到 ${state.missingFileCount} 个文件缺失（已移动或删除）",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                        TextButton(onClick = onOpenRecoveryScanPicker) {
-                            Text("按指纹找回")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "检测到 ${state.missingFileCount} 个文件缺失（已移动或删除）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            TextButton(onClick = onOpenRecoveryScanPicker) {
+                                Text("扫描找回")
+                            }
                         }
                     }
                 }
-            }
 
-            if (showInlineSearch) {
-                OutlinedTextField(
-                    value = state.filter.query,
-                    onValueChange = onUpdateQuery,
-                    placeholder = { Text("过滤当前工作区文件名…") },
-                    singleLine = true,
-                    trailingIcon = {
-                        if (state.filter.query.isNotEmpty()) {
-                            IconButton(onClick = { onUpdateQuery("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "清空")
-                            }
-                        }
-                    },
+                // Strictly shows ONLY current workspace tags (zero cross-workspace pollution)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-
-            // Strictly shows ONLY current workspace tags (zero cross-workspace pollution)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (state.filter.selectedTagIds.size >= 2) {
-                    FilterChip(
-                        selected = true,
-                        onClick = onToggleFilterMode,
-                        label = {
-                            Text(if (state.filter.filterMode == FilterMode.AND) "模式: AND" else "模式: OR")
-                        }
-                    )
-                }
-
-                FilterChip(
-                    selected = state.filter.untaggedOnly,
-                    onClick = onToggleUntaggedOnly,
-                    label = { Text("无标签") }
-                )
-
-                state.workspaceTags.forEach { tag ->
-                    val selected = tag.id in state.filter.selectedTagIds
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onToggleFilterTag(tag.id) },
-                        label = { Text("${tag.name} (${tag.fileCount})") },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(tag.colorArgb))
-                            )
-                        }
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            if (state.files.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (state.totalWorkspaceFileCount == 0) {
-                                "当前工作区还没有文件\n点击右下角 + 从本地挑选文件导入"
-                            } else {
-                                "没有符合当前筛选条件的文件"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (state.filter.selectedTagIds.size >= 2) {
+                        FilterChip(
+                            selected = true,
+                            onClick = onToggleFilterMode,
+                            label = {
+                                Text(if (state.filter.filterMode == FilterMode.AND) "模式: AND" else "模式: OR")
+                            }
                         )
-                        if (state.totalWorkspaceFileCount > 0) {
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = onClearFilters) {
-                                Text("清除筛选")
+                    }
+
+                    FilterChip(
+                        selected = state.filter.untaggedOnly,
+                        onClick = onToggleUntaggedOnly,
+                        label = { Text("无标签") }
+                    )
+
+                    state.workspaceTags.forEach { tag ->
+                        val selected = tag.id in state.filter.selectedTagIds
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onToggleFilterTag(tag.id) },
+                            label = { Text("${tag.name} (${tag.fileCount})") },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(tag.colorArgb))
+                                )
+                            }
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                if (state.files.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (state.totalWorkspaceFileCount == 0) {
+                                    "当前工作区还没有文件\n点击右下角 + 导入文件或文件夹"
+                                } else {
+                                    "没有符合当前筛选条件的文件"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (state.totalWorkspaceFileCount > 0) {
+                                Spacer(Modifier.height(8.dp))
+                                TextButton(onClick = onClearFilters) {
+                                    Text("清除筛选")
+                                }
                             }
                         }
                     }
-                }
-            } else if (state.preferences.viewMode == ViewMode.LIST) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp)
-                ) {
-                    items(state.files, key = { it.id }) { file ->
-                        FileListRow(
-                            file = file,
-                            selected = file.id in state.selectedFileIds,
-                            inSelectionMode = inSelectionMode,
-                            onClick = {
-                                if (inSelectionMode) {
-                                    onToggleFileSelection(file.id)
-                                } else if (!file.isMissing) {
-                                    FileActions.openWithDefaultApp(context, file.filePath, file.mimeType)
-                                } else {
-                                    onOpenRelinkPicker(file.id)
-                                }
-                            },
-                            onLongClick = { onToggleFileSelection(file.id) },
-                            onEditTags = { taggingFile = file },
-                            onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(file.id) },
-                            onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
-                            onRelink = { onOpenRelinkPicker(file.id) },
-                            onRemove = { onRemoveFiles(listOf(file.id)) }
-                        )
+                } else if (state.preferences.viewMode == ViewMode.LIST) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 88.dp)
+                    ) {
+                        items(state.files, key = { it.id }) { file ->
+                            FileListRow(
+                                file = file,
+                                selected = file.id in state.selectedFileIds,
+                                inSelectionMode = inSelectionMode,
+                                onClick = {
+                                    if (inSelectionMode) {
+                                        onToggleFileSelection(file.id)
+                                    } else if (!file.isMissing) {
+                                        FileActions.openWithDefaultApp(context, file.filePath, file.mimeType)
+                                    } else {
+                                        onOpenRelinkPicker(file.id)
+                                    }
+                                },
+                                onLongClick = { onToggleFileSelection(file.id) },
+                                onEditTags = { taggingFile = file },
+                                onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(file.id) },
+                                onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
+                                onRelink = { onOpenRelinkPicker(file.id) },
+                                onRemove = { onRemoveFiles(listOf(file.id)) }
+                            )
+                        }
                     }
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 156.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 12.dp,
-                        bottom = 88.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(state.files, key = { it.id }) { file ->
-                        FileGridCard(
-                            file = file,
-                            selected = file.id in state.selectedFileIds,
-                            onClick = {
-                                if (inSelectionMode) {
-                                    onToggleFileSelection(file.id)
-                                } else if (!file.isMissing) {
-                                    FileActions.openWithDefaultApp(context, file.filePath, file.mimeType)
-                                } else {
-                                    onOpenRelinkPicker(file.id)
-                                }
-                            },
-                            onLongClick = { onToggleFileSelection(file.id) },
-                            onEditTags = { taggingFile = file },
-                            onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(file.id) },
-                            onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
-                            onRelink = { onOpenRelinkPicker(file.id) },
-                            onRemove = { onRemoveFiles(listOf(file.id)) }
-                        )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 156.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 12.dp,
+                            bottom = 88.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(state.files, key = { it.id }) { file ->
+                            FileGridCard(
+                                file = file,
+                                selected = file.id in state.selectedFileIds,
+                                onClick = {
+                                    if (inSelectionMode) {
+                                        onToggleFileSelection(file.id)
+                                    } else if (!file.isMissing) {
+                                        FileActions.openWithDefaultApp(context, file.filePath, file.mimeType)
+                                    } else {
+                                        onOpenRelinkPicker(file.id)
+                                    }
+                                },
+                                onLongClick = { onToggleFileSelection(file.id) },
+                                onEditTags = { taggingFile = file },
+                                onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(file.id) },
+                                onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
+                                onRelink = { onOpenRelinkPicker(file.id) },
+                                onRemove = { onRemoveFiles(listOf(file.id)) }
+                            )
+                        }
                     }
                 }
             }
