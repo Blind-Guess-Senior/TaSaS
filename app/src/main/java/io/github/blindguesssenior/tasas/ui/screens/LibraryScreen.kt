@@ -1,5 +1,7 @@
 package io.github.blindguesssenior.tasas.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -132,7 +134,8 @@ fun LibraryScreen(
     onRemoveTagFromWorkspace: (Long) -> Unit,
     onSetFileTags: (Long, List<Long>) -> Unit,
     onBatchAddTag: (Collection<Long>, Long) -> Unit,
-    onBatchRemoveTag: (Collection<Long>, Long) -> Unit
+    onBatchRemoveTag: (Collection<Long>, Long) -> Unit,
+    onDismissKeepAndroidOpen: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -449,6 +452,55 @@ fun LibraryScreen(
             ) {
                 if (state.isBusy) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                if (!state.preferences.keepAndroidOpenDismissed) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.keep_android_open_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = stringResource(R.string.keep_android_open_message),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://keepandroidopen.org")
+                                            )
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.keep_android_open_action))
+                            }
+                            IconButton(onClick = onDismissKeepAndroidOpen) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (state.missingFileCount > 0) {

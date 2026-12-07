@@ -330,6 +330,10 @@ class MainViewModel(
         viewModelScope.launch { prefsRepo.setAlwaysAskOpenWith(enabled) }
     }
 
+    fun dismissKeepAndroidOpen() {
+        viewModelScope.launch { prefsRepo.dismissKeepAndroidOpen() }
+    }
+
     // --- Files & Tags ---
 
     fun importFiles(files: List<File>) {

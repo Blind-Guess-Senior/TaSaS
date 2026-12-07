@@ -117,6 +117,11 @@
     <string name="settings_recover_missing">Recover missing files</string>
     <string name="settings_section_about">About</string>
 
+    <!-- Keep Android Open -->
+    <string name="keep_android_open_title">Keep Android Open</string>
+    <string name="keep_android_open_message">Android should remain open to sideloading and independent apps.</string>
+    <string name="keep_android_open_action">Learn more</string>
+
     <!-- Snackbars -->
     <string name="msg_workspace_created">Created workspace \"%1$s\"</string>
     <string name="msg_workspace_renamed">Renamed to \"%1$s\"</string>

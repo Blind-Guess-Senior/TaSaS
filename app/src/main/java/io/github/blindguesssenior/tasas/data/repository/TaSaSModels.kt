@@ -55,7 +55,8 @@ data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val fileTapAction: FileTapAction = FileTapAction.OPEN_FILE,
-    val alwaysAskOpenWith: Boolean = false
+    val alwaysAskOpenWith: Boolean = false,
+    val keepAndroidOpenDismissed: Boolean = false
 )
 
 object TagColorPalette {

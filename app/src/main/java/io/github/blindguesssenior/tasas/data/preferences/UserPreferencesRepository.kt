@@ -28,6 +28,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val FILE_TAP_ACTION = stringPreferencesKey("file_tap_action")
         val ALWAYS_ASK_OPEN_WITH = booleanPreferencesKey("always_ask_open_with")
+        val KEEP_ANDROID_OPEN_DISMISSED = booleanPreferencesKey("keep_android_open_dismissed")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -46,7 +47,8 @@ class UserPreferencesRepository(private val context: Context) {
             fileTapAction = prefs[Keys.FILE_TAP_ACTION]
                 ?.let { runCatching { FileTapAction.valueOf(it) }.getOrNull() }
                 ?: FileTapAction.OPEN_FILE,
-            alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: false
+            alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: false,
+            keepAndroidOpenDismissed = prefs[Keys.KEEP_ANDROID_OPEN_DISMISSED] ?: false
         )
     }
 
@@ -76,5 +78,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAlwaysAskOpenWith(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ALWAYS_ASK_OPEN_WITH] = enabled }
+    }
+
+    suspend fun dismissKeepAndroidOpen() {
+        context.dataStore.edit { it[Keys.KEEP_ANDROID_OPEN_DISMISSED] = true }
     }
 }
