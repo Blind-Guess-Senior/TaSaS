@@ -221,7 +221,7 @@ fun SingleFileTagSheet(
                 OutlinedTextField(
                     value = newTagName,
                     onValueChange = { newTagName = it },
-                    label = { Text("新建或复用标签") },
+                    label = { Text("输入标签名") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -339,7 +339,7 @@ fun BatchTagSheet(
                 OutlinedTextField(
                     value = newTagName,
                     onValueChange = { newTagName = it },
-                    label = { Text("新建并批量打上标签") },
+                    label = { Text("输入标签名") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )

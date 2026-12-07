@@ -299,11 +299,6 @@ fun FilePickerScreen(
                             headlineContent = {
                                 Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
-                            supportingContent = if (mode == PickerMode.IMPORT_FILES) {
-                                { Text("文件夹（勾选可整夹导入）", style = MaterialTheme.typography.bodySmall) }
-                            } else {
-                                null
-                            },
                             leadingContent = {
                                 Icon(
                                     imageVector = Icons.Default.Folder,

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
@@ -81,8 +81,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
@@ -148,101 +151,144 @@ fun LibraryScreen(
         drawerState = drawerState,
         gesturesEnabled = !inSelectionMode,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(modifier = Modifier.width(268.dp)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 12.dp)
+                        .padding(vertical = 10.dp)
                 ) {
-                    Text(
-                        text = "TaSaS",
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-                    )
-
-                    Text(
-                        text = "工作区",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
-                    )
-
-                    state.workspaces.forEach { ws ->
-                        NavigationDrawerItem(
-                            label = {
-                                Text(ws.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
-                            badge = { Text("${ws.fileCount}") },
-                            icon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                            selected = ws.id == state.activeWorkspace?.id,
-                            onClick = {
-                                onSelectWorkspace(ws.id)
-                                scope.launch { drawerState.close() }
-                            },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Label,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = "TaSaS",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 28.sp,
+                            letterSpacing = 1.5.sp,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
-                    NavigationDrawerItem(
-                        label = { Text("管理工作区") },
-                        icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            showWorkspaceSheet = true
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
 
                     NavigationDrawerItem(
-                        label = { Text("标签管理") },
+                        label = { Text("标签管理", style = MaterialTheme.typography.bodyMedium) },
                         badge = {
                             if (state.workspaceTags.isNotEmpty()) {
-                                Text("${state.workspaceTags.size}")
+                                Text(
+                                    text = "${state.workspaceTags.size}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                         },
-                        icon = { Icon(Icons.AutoMirrored.Filled.Label, contentDescription = null) },
+                        icon = {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Label,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
                             showTagManagerSheet = true
                         },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(44.dp)
                     )
 
-                    NavigationDrawerItem(
-                        label = { Text("找回缺失文件") },
-                        badge = {
-                            if (state.missingFileCount > 0) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    Text(
+                        text = "工作区",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                    )
+
+                    state.workspaces.forEach { ws ->
+                        NavigationDrawerItem(
+                            label = {
                                 Text(
-                                    text = "${state.missingFileCount}",
-                                    color = MaterialTheme.colorScheme.error
+                                    ws.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            }
+                            },
+                            badge = {
+                                Text(
+                                    text = "${ws.fileCount}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            icon = {
+                                Icon(
+                                    Icons.Default.Folder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            selected = ws.id == state.activeWorkspace?.id,
+                            onClick = {
+                                onSelectWorkspace(ws.id)
+                                scope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .height(42.dp)
+                        )
+                    }
+
+                    NavigationDrawerItem(
+                        label = { Text("管理工作区", style = MaterialTheme.typography.bodyMedium) },
+                        icon = {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                         },
-                        icon = { Icon(Icons.Default.FindReplace, contentDescription = null) },
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
-                            onOpenRecoveryScanPicker()
+                            showWorkspaceSheet = true
                         },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(42.dp)
                     )
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                     NavigationDrawerItem(
-                        label = { Text("设置") },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                        label = { Text("设置", style = MaterialTheme.typography.bodyMedium) },
+                        icon = {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
                             onOpenSettings()
                         },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(44.dp)
                     )
                 }
             }
