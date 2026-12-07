@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.blindguesssenior.tasas.data.local.dao.FileDao
 import io.github.blindguesssenior.tasas.data.local.dao.TagDao
 import io.github.blindguesssenior.tasas.data.local.dao.WorkspaceDao
@@ -23,7 +25,7 @@ import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
         WorkspaceTagEntity::class,
         WorkspaceFileTagEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class TaSaSDatabase : RoomDatabase() {
@@ -34,13 +36,21 @@ abstract class TaSaSDatabase : RoomDatabase() {
     companion object {
         const val DB_NAME = "tasas.db"
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE workspace_file_tags ADD COLUMN timestamp_ms INTEGER DEFAULT NULL"
+                )
+            }
+        }
+
         fun create(context: Context): TaSaSDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 TaSaSDatabase::class.java,
                 DB_NAME
             )
-                .fallbackToDestructiveMigrationOnDowngrade()
+                .addMigrations(MIGRATION_1_2)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }

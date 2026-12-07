@@ -82,6 +82,11 @@
     <string name="tag_new">新建标签</string>
     <string name="tag_edit">编辑标签</string>
     <string name="tag_no_color">无颜色</string>
+    <string name="video_frame_section_title">视频帧标记</string>
+    <string name="video_frame_picker_title">绑定视频帧 · %1$s</string>
+    <string name="video_frame_bind">绑定到此帧</string>
+    <string name="video_frame_clear">清除帧标记</string>
+    <string name="video_frame_unset">未绑定</string>
 
     <!-- File Picker -->
     <string name="picker_title_import">导入</string>

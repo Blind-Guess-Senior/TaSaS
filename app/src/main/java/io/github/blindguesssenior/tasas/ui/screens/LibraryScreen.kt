@@ -133,6 +133,7 @@ fun LibraryScreen(
     onUpdateTag: (Long, String, Int) -> Unit,
     onRemoveTagFromWorkspace: (Long) -> Unit,
     onSetFileTags: (Long, List<Long>) -> Unit,
+    onSetFileTagTimestamp: (Long, Long, Long?) -> Unit,
     onBatchAddTag: (Collection<Long>, Long) -> Unit,
     onBatchRemoveTag: (Collection<Long>, Long) -> Unit,
     onDismissKeepAndroidOpen: () -> Unit
@@ -146,9 +147,13 @@ fun LibraryScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showSelectionMenu by remember { mutableStateOf(false) }
     var hideKaoForSession by remember { mutableStateOf(false) }
-    var taggingFile by remember { mutableStateOf<FileItem?>(null) }
+    var taggingFileId by remember { mutableStateOf<Long?>(null) }
     var showBatchTagSheet by remember { mutableStateOf(false) }
     var addToWorkspaceFileIds by remember { mutableStateOf<Collection<Long>?>(null) }
+
+    val taggingFile = remember(taggingFileId, state.files) {
+        taggingFileId?.let { id -> state.files.firstOrNull { it.id == id } }
+    }
 
     val inSelectionMode = state.selectedFileIds.isNotEmpty()
     val tapAction = state.preferences.fileTapAction
@@ -661,15 +666,22 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
                         items(state.files, key = { it.id }) { file ->
+                            val activeFrameTs = remember(file.tags, state.filter.selectedTagIds) {
+                                if (state.filter.selectedTagIds.isEmpty()) null
+                                else file.tags.firstOrNull {
+                                    it.id in state.filter.selectedTagIds && it.timestampMs != null
+                                }?.timestampMs
+                            }
                             FileListRow(
                                 file = file,
+                                videoFrameTimestampMs = activeFrameTs,
                                 selected = file.id in state.selectedFileIds,
                                 inSelectionMode = inSelectionMode,
                                 tapAction = tapAction,
                                 onClick = {
                                     when {
                                         inSelectionMode -> onToggleFileSelection(file.id)
-                                        tapAction == FileTapAction.EDIT_TAGS -> taggingFile = file
+                                        tapAction == FileTapAction.EDIT_TAGS -> taggingFileId = file.id
                                         !file.isMissing -> FileActions.openWithDefaultApp(
                                             context, file.filePath, file.mimeType, alwaysAskOpen
                                         )
@@ -686,11 +698,11 @@ fun LibraryScreen(
                                             onOpenRelinkPicker(file.id)
                                         }
                                     } else {
-                                        taggingFile = file
+                                        taggingFileId = file.id
                                     }
                                 },
                                 onLongClick = { onToggleFileSelection(file.id) },
-                                onEditTags = { taggingFile = file },
+                                onEditTags = { taggingFileId = file.id },
                                 onOpenWith = {
                                     FileActions.openWithDefaultApp(
                                         context, file.filePath, file.mimeType, alwaysAsk = true
@@ -717,14 +729,21 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(state.files, key = { it.id }) { file ->
+                            val activeFrameTs = remember(file.tags, state.filter.selectedTagIds) {
+                                if (state.filter.selectedTagIds.isEmpty()) null
+                                else file.tags.firstOrNull {
+                                    it.id in state.filter.selectedTagIds && it.timestampMs != null
+                                }?.timestampMs
+                            }
                             FileGridCard(
                                 file = file,
+                                videoFrameTimestampMs = activeFrameTs,
                                 selected = file.id in state.selectedFileIds,
                                 tapAction = tapAction,
                                 onClick = {
                                     when {
                                         inSelectionMode -> onToggleFileSelection(file.id)
-                                        tapAction == FileTapAction.EDIT_TAGS -> taggingFile = file
+                                        tapAction == FileTapAction.EDIT_TAGS -> taggingFileId = file.id
                                         !file.isMissing -> FileActions.openWithDefaultApp(
                                             context, file.filePath, file.mimeType, alwaysAskOpen
                                         )
@@ -741,11 +760,11 @@ fun LibraryScreen(
                                             onOpenRelinkPicker(file.id)
                                         }
                                     } else {
-                                        taggingFile = file
+                                        taggingFileId = file.id
                                     }
                                 },
                                 onLongClick = { onToggleFileSelection(file.id) },
-                                onEditTags = { taggingFile = file },
+                                onEditTags = { taggingFileId = file.id },
                                 onOpenWith = {
                                     FileActions.openWithDefaultApp(
                                         context, file.filePath, file.mimeType, alwaysAsk = true
@@ -791,9 +810,10 @@ fun LibraryScreen(
             file = file,
             workspaceTags = state.workspaceTags,
             allGlobalTags = state.allGlobalTags,
-            onDismiss = { taggingFile = null },
+            onDismiss = { taggingFileId = null },
             onCreateOrAttachTag = onCreateOrAttachTag,
-            onSaveTags = { tagIds -> onSetFileTags(file.id, tagIds) }
+            onSaveTags = { tagIds -> onSetFileTags(file.id, tagIds) },
+            onSetTagTimestamp = { tagId, ts -> onSetFileTagTimestamp(file.id, tagId, ts) }
         )
     }
 
@@ -822,6 +842,7 @@ fun LibraryScreen(
 @Composable
 private fun FileListRow(
     file: FileItem,
+    videoFrameTimestampMs: Long?,
     selected: Boolean,
     inSelectionMode: Boolean,
     tapAction: FileTapAction,
@@ -850,6 +871,7 @@ private fun FileListRow(
                     filePath = file.filePath,
                     mimeType = file.mimeType,
                     isMissing = file.isMissing,
+                    videoFrameTimestampMs = videoFrameTimestampMs,
                     modifier = Modifier.size(52.dp)
                 )
                 if (selected) {
@@ -940,6 +962,7 @@ private fun FileListRow(
 @Composable
 private fun FileGridCard(
     file: FileItem,
+    videoFrameTimestampMs: Long?,
     selected: Boolean,
     tapAction: FileTapAction,
     onClick: () -> Unit,
@@ -976,6 +999,7 @@ private fun FileGridCard(
                     filePath = file.filePath,
                     mimeType = file.mimeType,
                     isMissing = file.isMissing,
+                    videoFrameTimestampMs = videoFrameTimestampMs,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (selected) {

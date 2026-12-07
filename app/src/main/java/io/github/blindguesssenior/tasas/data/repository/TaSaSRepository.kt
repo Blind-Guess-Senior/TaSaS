@@ -143,7 +143,7 @@ class TaSaSRepository(
         ) { files, tagRows ->
             val tagsByFile = tagRows.groupBy(
                 keySelector = { it.fileId },
-                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb) }
+                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb, timestampMs = it.timestampMs) }
             )
             files.map { row ->
                 FileItem(
@@ -168,7 +168,7 @@ class TaSaSRepository(
         ) { rows, tagRows ->
             val tagsByWorkspaceFile = tagRows.groupBy(
                 keySelector = { it.workspaceId to it.fileId },
-                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb) }
+                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb, timestampMs = it.timestampMs) }
             )
             rows.map { row ->
                 GlobalSearchHit(
@@ -289,6 +289,8 @@ class TaSaSRepository(
         orderedTagIds: List<Long>
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
+            val existingTimestamps = fileDao.getFileTagsForFileInWorkspace(workspaceId, fileId)
+                .associate { it.tagId to it.timestampMs }
             fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
             orderedTagIds.distinct().forEachIndexed { index, tagId ->
                 tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
@@ -297,11 +299,21 @@ class TaSaSRepository(
                         workspaceId = workspaceId,
                         fileId = fileId,
                         tagId = tagId,
-                        sortOrder = index
+                        sortOrder = index,
+                        timestampMs = existingTimestamps[tagId]
                     )
                 )
             }
         }
+    }
+
+    suspend fun setFileTagTimestamp(
+        workspaceId: Long,
+        fileId: Long,
+        tagId: Long,
+        timestampMs: Long?
+    ) = withContext(Dispatchers.IO) {
+        fileDao.updateFileTagTimestamp(workspaceId, fileId, tagId, timestampMs)
     }
 
     suspend fun batchAddTag(workspaceId: Long, fileIds: Collection<Long>, tagId: Long) =

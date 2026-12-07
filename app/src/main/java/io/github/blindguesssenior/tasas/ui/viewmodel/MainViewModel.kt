@@ -401,6 +401,13 @@ class MainViewModel(
         }
     }
 
+    fun setFileTagTimestamp(fileId: Long, tagId: Long, timestampMs: Long?) {
+        val wsId = libraryState.value.activeWorkspace?.id ?: return
+        viewModelScope.launch {
+            repo.setFileTagTimestamp(wsId, fileId, tagId, timestampMs)
+        }
+    }
+
     fun batchAddTag(fileIds: Collection<Long>, tagId: Long) {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {

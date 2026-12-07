@@ -192,4 +192,28 @@ class TaSaSRepositoryTest {
             repo.observeWorkspaceFiles(ws).first().single().tags.map { it.name }
         )
     }
+
+    @Test
+    fun videoFrameTimestampIsPersistedAndPreservedAcrossReorder() = runTest {
+        val ws = repo.createWorkspace("Videos").getOrThrow()
+        val video = tempFolder.newFile("clip.mp4").apply { writeText("video") }
+        repo.importFiles(ws, listOf(video))
+        val fileId = repo.observeWorkspaceFiles(ws).first().single().id
+
+        val t1 = repo.createOrAttachTagToWorkspace(ws, "Highlight").getOrThrow()
+        val t2 = repo.createOrAttachTagToWorkspace(ws, "Intro").getOrThrow()
+
+        repo.setFileTagsInWorkspace(ws, fileId, listOf(t1, t2))
+        repo.setFileTagTimestamp(ws, fileId, t1, 83_000L)
+
+        val afterBind = repo.observeWorkspaceFiles(ws).first().single().tags
+        assertEquals(83_000L, afterBind.first { it.id == t1 }.timestampMs)
+        assertEquals(null, afterBind.first { it.id == t2 }.timestampMs)
+
+        // Reorder tags and verify timestamp is preserved
+        repo.setFileTagsInWorkspace(ws, fileId, listOf(t2, t1))
+        val afterReorder = repo.observeWorkspaceFiles(ws).first().single().tags
+        assertEquals(listOf("Intro", "Highlight"), afterReorder.map { it.name })
+        assertEquals(83_000L, afterReorder.first { it.id == t1 }.timestampMs)
+    }
 }

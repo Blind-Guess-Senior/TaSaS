@@ -290,12 +290,23 @@ fun SearchScreen(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(hits, key = { "${it.workspaceId}_${it.file.id}" }) { hit ->
+                        val activeFrameTs = remember(hit.file.tags, searchState.selectedTagIds, parsed.tagOnlyTerms) {
+                            hit.file.tags.firstOrNull { tag ->
+                                tag.timestampMs != null && (
+                                    tag.id in searchState.selectedTagIds ||
+                                        parsed.tagOnlyTerms.any { term ->
+                                            tag.name.contains(term, ignoreCase = true)
+                                        }
+                                    )
+                            }?.timestampMs
+                        }
                         ListItem(
                             leadingContent = {
                                 FileThumbnail(
                                     filePath = hit.file.filePath,
                                     mimeType = hit.file.mimeType,
                                     isMissing = hit.file.isMissing,
+                                    videoFrameTimestampMs = activeFrameTs,
                                     modifier = Modifier.size(48.dp)
                                 )
                             },

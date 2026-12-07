@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -66,6 +67,7 @@ import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+import io.github.blindguesssenior.tasas.util.MimeUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -193,14 +195,20 @@ fun SingleFileTagSheet(
     allGlobalTags: List<TagItem>,
     onDismiss: () -> Unit,
     onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
-    onSaveTags: (List<Long>) -> Unit
+    onSaveTags: (List<Long>) -> Unit,
+    onSetTagTimestamp: (Long, Long?) -> Unit = { _, _ -> }
 ) {
     var selectedIds by remember(file.id) { mutableStateOf(file.tags.map { it.id }) }
     var newTagName by remember { mutableStateOf("") }
     var reorderExpanded by remember(file.id) { mutableStateOf(false) }
+    var frameSectionExpanded by remember(file.id) { mutableStateOf(false) }
+    var pickingFrameForTag by remember { mutableStateOf<TagItem?>(null) }
+
+    val isVideo = remember(file.mimeType) { MimeUtils.isVideo(file.mimeType) && !file.isMissing }
+    val timestampByTagId = remember(file.tags) { file.tags.associate { it.id to it.timestampMs } }
 
     val tagLookup = remember(workspaceTags, allGlobalTags, file.tags) {
-        (file.tags + workspaceTags + allGlobalTags).associateBy { it.id }
+        (workspaceTags + allGlobalTags + file.tags).associateBy { it.id }
     }
 
     val selectedTagsOrdered = remember(selectedIds, tagLookup) {
@@ -422,8 +430,103 @@ fun SingleFileTagSheet(
                 }
             }
 
+            if (isVideo && selectedTagsOrdered.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { frameSectionExpanded = !frameSectionExpanded }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.video_frame_section_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = if (frameSectionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AnimatedVisibility(visible = frameSectionExpanded) {
+                    Column {
+                        selectedTagsOrdered.forEach { tag ->
+                            val boundMs = timestampByTagId[tag.id]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { pickingFrameForTag = tag }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (tag.colorArgb != 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(tag.colorArgb))
+                                        )
+                                    }
+                                    Text(
+                                        text = tag.name,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (boundMs != null) {
+                                            MimeUtils.formatTimestamp(boundMs)
+                                        } else {
+                                            stringResource(R.string.video_frame_unset)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (boundMs != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.MovieFilter,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    pickingFrameForTag?.let { tag ->
+        VideoFramePickerDialog(
+            filePath = file.filePath,
+            tagName = tag.name,
+            initialTimestampMs = timestampByTagId[tag.id],
+            onDismiss = { pickingFrameForTag = null },
+            onConfirm = { ts ->
+                onSetTagTimestamp(tag.id, ts)
+                pickingFrameForTag = null
+            }
+        )
     }
 }
 

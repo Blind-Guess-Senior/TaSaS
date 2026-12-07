@@ -149,6 +149,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onUpdateTag = viewModel::updateTag,
                                 onRemoveTagFromWorkspace = viewModel::removeTagFromActiveWorkspace,
                                 onSetFileTags = viewModel::setFileTags,
+                                onSetFileTagTimestamp = viewModel::setFileTagTimestamp,
                                 onBatchAddTag = viewModel::batchAddTag,
                                 onBatchRemoveTag = viewModel::batchRemoveTag,
                                 onDismissKeepAndroidOpen = viewModel::dismissKeepAndroidOpen

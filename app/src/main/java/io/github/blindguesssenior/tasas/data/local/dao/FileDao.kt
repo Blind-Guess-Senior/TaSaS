@@ -38,7 +38,9 @@ data class FileTagRow(
     @ColumnInfo(name = "tag_name")
     val tagName: String,
     @ColumnInfo(name = "color_argb")
-    val colorArgb: Int
+    val colorArgb: Int,
+    @ColumnInfo(name = "timestamp_ms")
+    val timestampMs: Long?
 )
 
 data class GlobalFileRow(
@@ -79,7 +81,7 @@ interface FileDao {
 
     @Query(
         """
-        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb
+        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb, wft.timestamp_ms
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         WHERE wft.workspace_id = :workspaceId
@@ -102,13 +104,39 @@ interface FileDao {
 
     @Query(
         """
-        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb
+        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb, wft.timestamp_ms
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         ORDER BY wft.sort_order ASC, wft.tagged_at ASC, t.name COLLATE NOCASE ASC
         """
     )
     fun observeAllFileTags(): Flow<List<FileTagRow>>
+
+    @Query(
+        """
+        SELECT *
+        FROM workspace_file_tags
+        WHERE workspace_id = :workspaceId AND file_id = :fileId
+        """
+    )
+    suspend fun getFileTagsForFileInWorkspace(
+        workspaceId: Long,
+        fileId: Long
+    ): List<WorkspaceFileTagEntity>
+
+    @Query(
+        """
+        UPDATE workspace_file_tags
+        SET timestamp_ms = :timestampMs
+        WHERE workspace_id = :workspaceId AND file_id = :fileId AND tag_id = :tagId
+        """
+    )
+    suspend fun updateFileTagTimestamp(
+        workspaceId: Long,
+        fileId: Long,
+        tagId: Long,
+        timestampMs: Long?
+    )
 
     @Query(
         """

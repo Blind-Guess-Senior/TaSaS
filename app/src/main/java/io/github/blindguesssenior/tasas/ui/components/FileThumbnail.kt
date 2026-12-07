@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,8 +34,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.video.videoFrameMillis
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,9 +51,6 @@ private object PdfThumbnailCache {
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
-    fun put(key: String, bitmap: Bitmap) {
-        cache.put(key, bitmap)
-    }
 
     suspend fun renderFirstPage(filePath: String, maxWidthPx: Int = 360): Bitmap? =
         withContext(Dispatchers.IO) {
@@ -84,8 +87,10 @@ fun FileThumbnail(
     filePath: String,
     mimeType: String,
     isMissing: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    videoFrameTimestampMs: Long? = null
 ) {
+    val context = LocalContext.current
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
@@ -104,8 +109,18 @@ fun FileThumbnail(
             }
 
             MimeUtils.isImage(mimeType) || MimeUtils.isVideo(mimeType) -> {
+                val request = remember(filePath, videoFrameTimestampMs) {
+                    ImageRequest.Builder(context)
+                        .data(File(filePath))
+                        .apply {
+                            if (MimeUtils.isVideo(mimeType) && videoFrameTimestampMs != null) {
+                                videoFrameMillis(videoFrameTimestampMs)
+                            }
+                        }
+                        .build()
+                }
                 AsyncImage(
-                    model = File(filePath),
+                    model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -114,14 +129,27 @@ fun FileThumbnail(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.22f)),
+                            .background(Color.Black.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayCircleOutline,
                             contentDescription = "Video",
                             tint = Color.White,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    if (videoFrameTimestampMs != null) {
+                        Text(
+                            text = MimeUtils.formatTimestamp(videoFrameTimestampMs),
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(3.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
                         )
                     }
                 }

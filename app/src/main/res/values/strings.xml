@@ -82,6 +82,11 @@
     <string name="tag_new">New tag</string>
     <string name="tag_edit">Edit tag</string>
     <string name="tag_no_color">No color</string>
+    <string name="video_frame_section_title">Video frame tags</string>
+    <string name="video_frame_picker_title">Bind frame · %1$s</string>
+    <string name="video_frame_bind">Bind frame</string>
+    <string name="video_frame_clear">Clear frame</string>
+    <string name="video_frame_unset">No frame</string>
 
     <!-- File Picker -->
     <string name="picker_title_import">Import</string>

@@ -26,7 +26,8 @@ data class TagItem(
     val id: Long,
     val name: String,
     val colorArgb: Int,
-    val fileCount: Int = 0
+    val fileCount: Int = 0,
+    val timestampMs: Long? = null
 )
 
 data class FileItem(
