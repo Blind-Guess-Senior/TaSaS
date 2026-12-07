@@ -85,12 +85,12 @@ fun VideoFramePickerDialog(
                     retriever.setDataSource(filePath)
                     retriever.getScaledFrameAtTime(
                         positionMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        MediaMetadataRetriever.OPTION_CLOSEST,
                         640,
                         360
                     ) ?: retriever.getFrameAtTime(
                         positionMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                        MediaMetadataRetriever.OPTION_CLOSEST
                     )
                 } finally {
                     retriever.release()

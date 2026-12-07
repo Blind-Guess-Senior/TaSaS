@@ -3,6 +3,7 @@ package io.github.blindguesssenior.tasas.ui.components
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.video.videoFrameMillis
+import coil3.video.videoFrameOption
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -115,6 +117,7 @@ fun FileThumbnail(
                         .apply {
                             if (MimeUtils.isVideo(mimeType) && videoFrameTimestampMs != null) {
                                 videoFrameMillis(videoFrameTimestampMs)
+                                videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
                             }
                         }
                         .build()
