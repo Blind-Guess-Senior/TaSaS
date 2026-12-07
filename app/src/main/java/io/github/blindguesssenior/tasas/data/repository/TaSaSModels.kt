@@ -1,0 +1,77 @@
+package io.github.blindguesssenior.tasas.data.repository
+
+enum class FilterMode { AND, OR }
+
+enum class ViewMode { LIST, GRID }
+
+enum class SortOrder {
+    NAME_ASC,
+    ADDED_DESC,
+    MODIFIED_DESC,
+    SIZE_DESC
+}
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+data class WorkspaceItem(
+    val id: Long,
+    val name: String,
+    val fileCount: Int,
+    val createdAt: Long
+)
+
+data class TagItem(
+    val id: Long,
+    val name: String,
+    val colorArgb: Int,
+    val fileCount: Int = 0
+)
+
+data class FileItem(
+    val id: Long,
+    val filePath: String,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val partialHash: String,
+    val lastModified: Long,
+    val addedAt: Long,
+    val tags: List<TagItem>,
+    val isMissing: Boolean
+)
+
+data class GlobalSearchHit(
+    val workspaceId: Long,
+    val workspaceName: String,
+    val file: FileItem
+)
+
+data class UserPreferences(
+    val activeWorkspaceId: Long? = null,
+    val viewMode: ViewMode = ViewMode.LIST,
+    val sortOrder: SortOrder = SortOrder.ADDED_DESC,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true
+)
+
+object TagColorPalette {
+    val colors: List<Int> = listOf(
+        0xFF2E7D32.toInt(), // Forest Green
+        0xFF1565C0.toInt(), // Ocean Blue
+        0xFFC62828.toInt(), // Crimson
+        0xFFEF6C00.toInt(), // Amber Orange
+        0xFF6A1B9A.toInt(), // Deep Purple
+        0xFF00838F.toInt(), // Teal
+        0xFFAD1457.toInt(), // Magenta
+        0xFF4E342E.toInt(), // Warm Brown
+        0xFF37474F.toInt(), // Slate Blue-Grey
+        0xFF558B2F.toInt(), // Olive
+        0xFF283593.toInt(), // Indigo
+        0xFFF9A825.toInt()  // Gold
+    )
+
+    fun defaultColorFor(seed: String): Int {
+        val index = (seed.lowercase().hashCode() and Int.MAX_VALUE) % colors.size
+        return colors[index]
+    }
+}

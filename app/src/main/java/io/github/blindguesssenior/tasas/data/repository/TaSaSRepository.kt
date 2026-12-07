@@ -1,0 +1,374 @@
+package io.github.blindguesssenior.tasas.data.repository
+
+import androidx.room.withTransaction
+import io.github.blindguesssenior.tasas.data.fingerprint.FileFingerprint
+import io.github.blindguesssenior.tasas.data.fingerprint.FingerprintTarget
+import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
+import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
+import io.github.blindguesssenior.tasas.util.MimeUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class TaSaSRepository(
+    private val dbProvider: () -> TaSaSDatabase
+) {
+    private val db: TaSaSDatabase get() = dbProvider()
+    private val workspaceDao get() = db.workspaceDao()
+    private val tagDao get() = db.tagDao()
+    private val fileDao get() = db.fileDao()
+
+    // --- Workspaces ---
+
+    fun observeWorkspaces(): Flow<List<WorkspaceItem>> =
+        workspaceDao.observeAllWithFileCount().map { list ->
+            list.map {
+                WorkspaceItem(
+                    id = it.id,
+                    name = it.name,
+                    fileCount = it.fileCount,
+                    createdAt = it.createdAt
+                )
+            }
+        }
+
+    suspend fun ensureDefaultWorkspace(): Long = withContext(Dispatchers.IO) {
+        val existing = workspaceDao.getAll()
+        if (existing.isNotEmpty()) {
+            existing.first().id
+        } else {
+            workspaceDao.insert(WorkspaceEntity(name = "Default", sortOrder = 0))
+        }
+    }
+
+    suspend fun createWorkspace(name: String): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "Workspace 名称不能为空" }
+            val nextOrder = workspaceDao.count()
+            workspaceDao.insert(WorkspaceEntity(name = trimmed, sortOrder = nextOrder))
+        }
+    }
+
+    suspend fun renameWorkspace(id: Long, newName: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = newName.trim()
+            require(trimmed.isNotEmpty()) { "Workspace 名称不能为空" }
+            workspaceDao.rename(id, trimmed)
+        }
+    }
+
+    suspend fun deleteWorkspace(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(workspaceDao.count() > 1) { "至少保留一个 Workspace" }
+            db.withTransaction {
+                workspaceDao.deleteById(id)
+                fileDao.deleteOrphanFiles()
+                tagDao.deleteOrphanTags()
+            }
+        }
+    }
+
+    // --- Tags (Global vocabulary + strict per-workspace visibility) ---
+
+    fun observeWorkspaceTags(workspaceId: Long): Flow<List<TagItem>> =
+        tagDao.observeWorkspaceTagsWithCount(workspaceId).map { list ->
+            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount) }
+        }
+
+    fun observeAllTags(): Flow<List<TagItem>> =
+        tagDao.observeAllTagsWithCount().map { list ->
+            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount) }
+        }
+
+    /**
+     * Creates a tag or reuses an existing global tag with the same name (case-insensitive),
+     * then registers it in [workspaceId] so it becomes visible there without polluting
+     * other workspaces.
+     */
+    suspend fun createOrAttachTagToWorkspace(
+        workspaceId: Long,
+        name: String,
+        colorArgb: Int? = null
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "标签名称不能为空" }
+            db.withTransaction {
+                val existing = tagDao.findByName(trimmed)
+                val tagId = existing?.id ?: tagDao.insertTag(
+                    TagEntity(
+                        name = trimmed,
+                        colorArgb = colorArgb ?: TagColorPalette.defaultColorFor(trimmed)
+                    )
+                )
+                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
+                tagId
+            }
+        }
+    }
+
+    suspend fun updateTag(tagId: Long, newName: String, colorArgb: Int): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = newName.trim()
+                require(trimmed.isNotEmpty()) { "标签名称不能为空" }
+                tagDao.updateTag(tagId, trimmed, colorArgb)
+            }
+        }
+
+    suspend fun removeTagFromWorkspace(workspaceId: Long, tagId: Long) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                tagDao.deleteWorkspaceFileTagsForTag(workspaceId, tagId)
+                tagDao.deleteWorkspaceTag(workspaceId, tagId)
+                tagDao.deleteOrphanTags()
+            }
+        }
+
+    // --- Files ---
+
+    fun observeWorkspaceFiles(workspaceId: Long): Flow<List<FileItem>> =
+        combine(
+            fileDao.observeWorkspaceFiles(workspaceId),
+            fileDao.observeWorkspaceFileTags(workspaceId)
+        ) { files, tagRows ->
+            val tagsByFile = tagRows.groupBy(
+                keySelector = { it.fileId },
+                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb) }
+            )
+            files.map { row ->
+                FileItem(
+                    id = row.id,
+                    filePath = row.filePath,
+                    displayName = row.displayName,
+                    mimeType = row.mimeType,
+                    sizeBytes = row.sizeBytes,
+                    partialHash = row.partialHash,
+                    lastModified = row.lastModified,
+                    addedAt = row.workspaceAddedAt,
+                    tags = tagsByFile[row.id].orEmpty(),
+                    isMissing = !File(row.filePath).exists()
+                )
+            }
+        }
+
+    fun observeAllWorkspaceFiles(): Flow<List<GlobalSearchHit>> =
+        combine(
+            fileDao.observeAllWorkspaceFiles(),
+            fileDao.observeAllFileTags()
+        ) { rows, tagRows ->
+            val tagsByWorkspaceFile = tagRows.groupBy(
+                keySelector = { it.workspaceId to it.fileId },
+                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb) }
+            )
+            rows.map { row ->
+                GlobalSearchHit(
+                    workspaceId = row.workspaceId,
+                    workspaceName = row.workspaceName,
+                    file = FileItem(
+                        id = row.id,
+                        filePath = row.filePath,
+                        displayName = row.displayName,
+                        mimeType = row.mimeType,
+                        sizeBytes = row.sizeBytes,
+                        partialHash = row.partialHash,
+                        lastModified = row.lastModified,
+                        addedAt = row.workspaceAddedAt,
+                        tags = tagsByWorkspaceFile[row.workspaceId to row.id].orEmpty(),
+                        isMissing = !File(row.filePath).exists()
+                    )
+                )
+            }
+        }
+
+    suspend fun importFiles(workspaceId: Long, files: List<File>): Int =
+        withContext(Dispatchers.IO) {
+            var importedCount = 0
+            val validFiles = files.filter { it.exists() && it.isFile }
+            if (validFiles.isEmpty()) return@withContext 0
+
+            val prepared = validFiles.map { file ->
+                val canonicalPath = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                val size = file.length()
+                val modified = file.lastModified()
+                val mime = MimeUtils.detectMimeType(file)
+                val hash = runCatching { FileFingerprint.compute(file) }.getOrDefault("")
+                ManagedFileEntity(
+                    filePath = canonicalPath,
+                    displayName = file.name,
+                    mimeType = mime,
+                    sizeBytes = size,
+                    partialHash = hash,
+                    lastModified = modified
+                )
+            }
+
+            db.withTransaction {
+                for (candidate in prepared) {
+                    val existing = fileDao.findByPath(candidate.filePath)
+                    val fileId = if (existing != null) {
+                        if (existing.sizeBytes != candidate.sizeBytes ||
+                            existing.lastModified != candidate.lastModified ||
+                            existing.partialHash.isEmpty()
+                        ) {
+                            fileDao.updateFileMetadata(
+                                fileId = existing.id,
+                                newPath = candidate.filePath,
+                                displayName = candidate.displayName,
+                                mimeType = candidate.mimeType,
+                                sizeBytes = candidate.sizeBytes,
+                                partialHash = candidate.partialHash,
+                                lastModified = candidate.lastModified
+                            )
+                        }
+                        existing.id
+                    } else {
+                        fileDao.insertFile(candidate)
+                    }
+                    fileDao.insertWorkspaceFile(
+                        WorkspaceFileEntity(workspaceId = workspaceId, fileId = fileId)
+                    )
+                    importedCount++
+                }
+            }
+            importedCount
+        }
+
+    suspend fun addFilesToWorkspace(targetWorkspaceId: Long, fileIds: Collection<Long>) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                for (fileId in fileIds) {
+                    fileDao.insertWorkspaceFile(
+                        WorkspaceFileEntity(workspaceId = targetWorkspaceId, fileId = fileId)
+                    )
+                }
+            }
+        }
+
+    suspend fun removeFilesFromWorkspace(workspaceId: Long, fileIds: Collection<Long>) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                for (fileId in fileIds) {
+                    fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
+                    fileDao.deleteWorkspaceFile(workspaceId, fileId)
+                }
+                fileDao.deleteOrphanFiles()
+            }
+        }
+
+    // --- Tagging files ---
+
+    suspend fun setFileTagsInWorkspace(
+        workspaceId: Long,
+        fileId: Long,
+        tagIds: Set<Long>
+    ) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
+            for (tagId in tagIds) {
+                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
+                fileDao.insertWorkspaceFileTag(
+                    WorkspaceFileTagEntity(
+                        workspaceId = workspaceId,
+                        fileId = fileId,
+                        tagId = tagId
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun batchAddTag(workspaceId: Long, fileIds: Collection<Long>, tagId: Long) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
+                for (fileId in fileIds) {
+                    fileDao.insertWorkspaceFileTag(
+                        WorkspaceFileTagEntity(
+                            workspaceId = workspaceId,
+                            fileId = fileId,
+                            tagId = tagId
+                        )
+                    )
+                }
+            }
+        }
+
+    suspend fun batchRemoveTag(workspaceId: Long, fileIds: Collection<Long>, tagId: Long) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                for (fileId in fileIds) {
+                    fileDao.deleteWorkspaceFileTag(workspaceId, fileId, tagId)
+                }
+            }
+        }
+
+    // --- Broken-link recovery ---
+
+    suspend fun relinkFile(fileId: Long, newFile: File): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(newFile.exists() && newFile.isFile) { "所选文件不存在" }
+            val canonicalPath = runCatching { newFile.canonicalPath }.getOrDefault(newFile.absolutePath)
+            val conflict = fileDao.findByPath(canonicalPath)
+            require(conflict == null || conflict.id == fileId) { "该路径的文件已在管理列表中" }
+
+            val hash = runCatching { FileFingerprint.compute(newFile) }.getOrDefault("")
+            fileDao.updateFileMetadata(
+                fileId = fileId,
+                newPath = canonicalPath,
+                displayName = newFile.name,
+                mimeType = MimeUtils.detectMimeType(newFile),
+                sizeBytes = newFile.length(),
+                partialHash = hash,
+                lastModified = newFile.lastModified()
+            )
+        }
+    }
+
+    /**
+     * Scans [rootDir] to automatically recover all missing files matching by
+     * `(sizeBytes, partialHash)`. Returns the number of recovered files.
+     */
+    suspend fun recoverMissingFilesInDirectory(rootDir: File): Int = withContext(Dispatchers.IO) {
+        val allFiles = fileDao.getAllFiles()
+        val missingTargets = allFiles
+            .filter { !File(it.filePath).exists() && it.partialHash.isNotEmpty() }
+            .map { FingerprintTarget(it.id, it.sizeBytes, it.partialHash) }
+
+        if (missingTargets.isEmpty()) return@withContext 0
+
+        val matches = FileFingerprint.scanForMatches(rootDir, missingTargets)
+        if (matches.isEmpty()) return@withContext 0
+
+        var recovered = 0
+        db.withTransaction {
+            for ((fileId, foundFile) in matches) {
+                val canonicalPath = runCatching { foundFile.canonicalPath }
+                    .getOrDefault(foundFile.absolutePath)
+                val conflict = fileDao.findByPath(canonicalPath)
+                if (conflict != null && conflict.id != fileId) continue
+
+                fileDao.updateFileMetadata(
+                    fileId = fileId,
+                    newPath = canonicalPath,
+                    displayName = foundFile.name,
+                    mimeType = MimeUtils.detectMimeType(foundFile),
+                    sizeBytes = foundFile.length(),
+                    partialHash = FileFingerprint.compute(foundFile),
+                    lastModified = foundFile.lastModified()
+                )
+                recovered++
+            }
+        }
+        recovered
+    }
+}
