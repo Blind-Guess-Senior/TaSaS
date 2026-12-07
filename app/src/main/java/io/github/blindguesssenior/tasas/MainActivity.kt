@@ -1,0 +1,220 @@
+package io.github.blindguesssenior.tasas
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import io.github.blindguesssenior.tasas.ui.screens.FilePickerScreen
+import io.github.blindguesssenior.tasas.ui.screens.GlobalSearchScreen
+import io.github.blindguesssenior.tasas.ui.screens.LibraryScreen
+import io.github.blindguesssenior.tasas.ui.screens.PermissionScreen
+import io.github.blindguesssenior.tasas.ui.screens.PickerMode
+import io.github.blindguesssenior.tasas.ui.screens.SettingsScreen
+import io.github.blindguesssenior.tasas.ui.theme.TaSaSTheme
+import io.github.blindguesssenior.tasas.ui.viewmodel.MainViewModel
+import io.github.blindguesssenior.tasas.util.FileActions
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as TaSaSApplication
+        setContent {
+            val viewModel: MainViewModel = viewModel(
+                factory = MainViewModel.Factory(app.container)
+            )
+            TaSaSApp(viewModel = viewModel)
+        }
+    }
+}
+
+private object Routes {
+    const val LIBRARY = "library"
+    const val IMPORT_PICKER = "picker/import"
+    const val RECOVERY_PICKER = "picker/recovery"
+    const val RELINK_PICKER = "picker/relink/{fileId}"
+    const val GLOBAL_SEARCH = "search"
+    const val SETTINGS = "settings"
+
+    fun relinkPicker(fileId: Long) = "picker/relink/$fileId"
+}
+
+@Composable
+private fun TaSaSApp(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+    val globalSearchState by viewModel.globalSearchState.collectAsStateWithLifecycle()
+    val globalSearchHits by viewModel.globalSearchHits.collectAsStateWithLifecycle()
+    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+    var hasStoragePermission by remember { mutableStateOf(FileActions.hasAllFilesAccess()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasStoragePermission = FileActions.hasAllFilesAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(snackbarMessage) {
+        val msg = snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearSnackbar()
+    }
+
+    TaSaSTheme(
+        themeMode = preferences.themeMode,
+        dynamicColor = preferences.dynamicColor
+    ) {
+        if (!hasStoragePermission) {
+            PermissionScreen(
+                onRequestPermission = {
+                    context.startActivity(FileActions.createAllFilesAccessIntent(context))
+                }
+            )
+        } else {
+            val navController = rememberNavController()
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) }
+            ) { outerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = outerPadding.calculateBottomPadding())
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.LIBRARY
+                    ) {
+                        composable(Routes.LIBRARY) {
+                            LibraryScreen(
+                                state = libraryState,
+                                onOpenImportPicker = { navController.navigate(Routes.IMPORT_PICKER) },
+                                onOpenRelinkPicker = { fileId ->
+                                    navController.navigate(Routes.relinkPicker(fileId))
+                                },
+                                onOpenRecoveryScanPicker = {
+                                    navController.navigate(Routes.RECOVERY_PICKER)
+                                },
+                                onOpenGlobalSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
+                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onSelectWorkspace = viewModel::selectWorkspace,
+                                onCreateWorkspace = viewModel::createWorkspace,
+                                onRenameWorkspace = viewModel::renameWorkspace,
+                                onDeleteWorkspace = viewModel::deleteWorkspace,
+                                onToggleFilterTag = viewModel::toggleFilterTag,
+                                onToggleFilterMode = viewModel::toggleFilterMode,
+                                onToggleUntaggedOnly = viewModel::toggleUntaggedOnly,
+                                onUpdateQuery = viewModel::updateSearchQuery,
+                                onClearFilters = viewModel::clearFilters,
+                                onToggleFileSelection = viewModel::toggleFileSelection,
+                                onSelectAllVisible = viewModel::selectAllVisibleFiles,
+                                onClearSelection = viewModel::clearSelection,
+                                onSetViewMode = viewModel::setViewMode,
+                                onSetSortOrder = viewModel::setSortOrder,
+                                onRemoveFiles = viewModel::removeFilesFromActiveWorkspace,
+                                onAddFilesToWorkspace = viewModel::addFilesToWorkspace,
+                                onCreateOrAttachTag = viewModel::createTagInActiveWorkspace,
+                                onUpdateTag = viewModel::updateTag,
+                                onRemoveTagFromWorkspace = viewModel::removeTagFromActiveWorkspace,
+                                onSetFileTags = viewModel::setFileTags,
+                                onBatchAddTag = viewModel::batchAddTag,
+                                onBatchRemoveTag = viewModel::batchRemoveTag
+                            )
+                        }
+
+                        composable(Routes.IMPORT_PICKER) {
+                            FilePickerScreen(
+                                mode = PickerMode.IMPORT_FILES,
+                                onNavigateBack = { navController.popBackStack() },
+                                onFilesPicked = viewModel::importFiles
+                            )
+                        }
+
+                        composable(Routes.RECOVERY_PICKER) {
+                            FilePickerScreen(
+                                mode = PickerMode.PICK_DIRECTORY_FOR_RECOVERY,
+                                onNavigateBack = { navController.popBackStack() },
+                                onFilesPicked = {},
+                                onDirectoryPicked = viewModel::recoverMissingFiles
+                            )
+                        }
+
+                        composable(
+                            route = Routes.RELINK_PICKER,
+                            arguments = listOf(navArgument("fileId") { type = NavType.LongType })
+                        ) { backStackEntry ->
+                            val fileId = backStackEntry.arguments?.getLong("fileId") ?: return@composable
+                            FilePickerScreen(
+                                mode = PickerMode.RELINK_SINGLE_FILE,
+                                onNavigateBack = { navController.popBackStack() },
+                                onFilesPicked = { picked ->
+                                    picked.firstOrNull()?.let { viewModel.relinkFile(fileId, it) }
+                                }
+                            )
+                        }
+
+                        composable(Routes.GLOBAL_SEARCH) {
+                            GlobalSearchScreen(
+                                searchState = globalSearchState,
+                                allGlobalTags = libraryState.allGlobalTags,
+                                hits = globalSearchHits,
+                                onNavigateBack = { navController.popBackStack() },
+                                onQueryChange = viewModel::updateGlobalSearchQuery,
+                                onToggleTag = viewModel::toggleGlobalSearchTag,
+                                onToggleMode = viewModel::toggleGlobalSearchMode,
+                                onJumpToWorkspace = viewModel::selectWorkspace
+                            )
+                        }
+
+                        composable(Routes.SETTINGS) {
+                            SettingsScreen(
+                                preferences = preferences,
+                                onNavigateBack = { navController.popBackStack() },
+                                onSetThemeMode = viewModel::setThemeMode,
+                                onSetDynamicColor = viewModel::setDynamicColor,
+                                onExportBackup = viewModel::exportDatabaseBackup,
+                                onRestoreBackup = viewModel::restoreDatabaseBackup,
+                                onOpenRecoveryScan = {
+                                    navController.navigate(Routes.RECOVERY_PICKER)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
