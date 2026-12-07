@@ -1,0 +1,4 @@
+v0.2.0:
+- Video frame tagging: bind a tag to an exact video timestamp with live frame scrubbing and filtered frame thumbnails
+- Improved Keep Android Open banner dismissal and About reference
+- Automated scheduled beta releases via GitHub Actions
