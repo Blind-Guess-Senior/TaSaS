@@ -30,10 +30,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.blindguesssenior.tasas.ui.screens.FilePickerScreen
-import io.github.blindguesssenior.tasas.ui.screens.GlobalSearchScreen
 import io.github.blindguesssenior.tasas.ui.screens.LibraryScreen
 import io.github.blindguesssenior.tasas.ui.screens.PermissionScreen
 import io.github.blindguesssenior.tasas.ui.screens.PickerMode
+import io.github.blindguesssenior.tasas.ui.screens.SearchScreen
 import io.github.blindguesssenior.tasas.ui.screens.SettingsScreen
 import io.github.blindguesssenior.tasas.ui.theme.TaSaSTheme
 import io.github.blindguesssenior.tasas.ui.viewmodel.MainViewModel
@@ -71,8 +71,8 @@ private fun TaSaSApp(viewModel: MainViewModel) {
 
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
-    val globalSearchState by viewModel.globalSearchState.collectAsStateWithLifecycle()
-    val globalSearchHits by viewModel.globalSearchHits.collectAsStateWithLifecycle()
+    val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+    val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
     var hasStoragePermission by remember { mutableStateOf(FileActions.hasAllFilesAccess()) }
@@ -187,14 +187,17 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         }
 
                         composable(Routes.GLOBAL_SEARCH) {
-                            GlobalSearchScreen(
-                                searchState = globalSearchState,
+                            SearchScreen(
+                                searchState = searchState,
+                                activeWorkspaceName = libraryState.activeWorkspace?.name.orEmpty(),
+                                workspaceTags = libraryState.workspaceTags,
                                 allGlobalTags = libraryState.allGlobalTags,
-                                hits = globalSearchHits,
+                                hits = searchHits,
                                 onNavigateBack = { navController.popBackStack() },
-                                onQueryChange = viewModel::updateGlobalSearchQuery,
-                                onToggleTag = viewModel::toggleGlobalSearchTag,
-                                onToggleMode = viewModel::toggleGlobalSearchMode,
+                                onQueryChange = viewModel::updateSearchScreenQuery,
+                                onToggleTag = viewModel::toggleSearchScreenTag,
+                                onToggleMode = viewModel::toggleSearchScreenMode,
+                                onToggleAllWorkspaces = viewModel::toggleSearchAllWorkspaces,
                                 onJumpToWorkspace = viewModel::selectWorkspace
                             )
                         }

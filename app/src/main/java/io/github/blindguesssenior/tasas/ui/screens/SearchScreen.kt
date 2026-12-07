@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,27 +44,53 @@ import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
-import io.github.blindguesssenior.tasas.ui.viewmodel.GlobalSearchState
+import io.github.blindguesssenior.tasas.ui.viewmodel.SearchState
 import io.github.blindguesssenior.tasas.util.FileActions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GlobalSearchScreen(
-    searchState: GlobalSearchState,
+fun SearchScreen(
+    searchState: SearchState,
+    activeWorkspaceName: String,
+    workspaceTags: List<TagItem>,
     allGlobalTags: List<TagItem>,
     hits: List<GlobalSearchHit>,
     onNavigateBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onToggleTag: (Long) -> Unit,
     onToggleMode: () -> Unit,
+    onToggleAllWorkspaces: () -> Unit,
     onJumpToWorkspace: (Long) -> Unit
 ) {
     val context = LocalContext.current
 
+    // Respect strict workspace tag isolation unless user opts into all workspaces
+    val availableTags = if (searchState.searchAllWorkspaces) allGlobalTags else workspaceTags
+
+    // First-class tag search: prioritize tags matching the typed query
+    val displayedTags = remember(availableTags, searchState.query, searchState.selectedTagIds) {
+        val q = searchState.query.trim()
+        if (q.isEmpty()) {
+            availableTags
+        } else {
+            val selected = availableTags.filter { it.id in searchState.selectedTagIds }
+            val matching = availableTags.filter {
+                it.id !in searchState.selectedTagIds && it.name.contains(q, ignoreCase = true)
+            }
+            selected + matching
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("跨工作区全局搜索") },
+                title = {
+                    Text(
+                        if (searchState.searchAllWorkspaces) "搜索 · 所有工作区" else "搜索 · $activeWorkspaceName",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -80,7 +107,7 @@ fun GlobalSearchScreen(
             OutlinedTextField(
                 value = searchState.query,
                 onValueChange = onQueryChange,
-                placeholder = { Text("搜索所有工作区的文件名或工作区名…") },
+                placeholder = { Text("搜索标签或文件名…") },
                 singleLine = true,
                 trailingIcon = {
                     if (searchState.query.isNotEmpty()) {
@@ -94,6 +121,7 @@ fun GlobalSearchScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             )
 
+            // Scope & Tag-first filter bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -102,16 +130,23 @@ fun GlobalSearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                FilterChip(
+                    selected = searchState.searchAllWorkspaces,
+                    onClick = onToggleAllWorkspaces,
+                    label = { Text("所有工作区") }
+                )
+
                 if (searchState.selectedTagIds.size >= 2) {
                     FilterChip(
                         selected = true,
                         onClick = onToggleMode,
                         label = {
-                            Text(if (searchState.filterMode == FilterMode.AND) "模式: AND" else "模式: OR")
+                            Text(if (searchState.filterMode == FilterMode.AND) "匹配: AND" else "匹配: OR")
                         }
                     )
                 }
-                allGlobalTags.forEach { tag ->
+
+                displayedTags.forEach { tag ->
                     val selected = tag.id in searchState.selectedTagIds
                     FilterChip(
                         selected = selected,
@@ -137,7 +172,7 @@ fun GlobalSearchScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "未找到匹配的文件",
+                        text = "未找到匹配的标签或文件",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -163,27 +198,35 @@ fun GlobalSearchScreen(
                             },
                             supportingContent = {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = hit.workspaceName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
+                                    if (searchState.searchAllWorkspaces) {
+                                        Text(
+                                            text = hit.workspaceName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(
+                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                     if (hit.file.tags.isNotEmpty()) {
                                         TagPillsRow(tags = hit.file.tags)
                                     }
                                 }
                             },
-                            trailingContent = {
-                                TextButton(onClick = {
-                                    onJumpToWorkspace(hit.workspaceId)
-                                    onNavigateBack()
-                                }) {
-                                    Text("进入区")
+                            trailingContent = if (searchState.searchAllWorkspaces) {
+                                {
+                                    TextButton(onClick = {
+                                        onJumpToWorkspace(hit.workspaceId)
+                                        onNavigateBack()
+                                    }) {
+                                        Text("前往")
+                                    }
                                 }
+                            } else {
+                                null
                             },
                             modifier = Modifier.clickable {
                                 if (!hit.file.isMissing) {

@@ -33,10 +33,11 @@ data class LibraryFilterState(
     val query: String = ""
 )
 
-data class GlobalSearchState(
+data class SearchState(
     val query: String = "",
     val selectedTagIds: Set<Long> = emptySet(),
-    val filterMode: FilterMode = FilterMode.AND
+    val filterMode: FilterMode = FilterMode.AND,
+    val searchAllWorkspaces: Boolean = false
 )
 
 data class LibraryUiState(
@@ -68,8 +69,8 @@ class MainViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
-    private val _globalSearch = MutableStateFlow(GlobalSearchState())
-    val globalSearchState: StateFlow<GlobalSearchState> = _globalSearch.asStateFlow()
+    private val _searchState = MutableStateFlow(SearchState())
+    val searchState: StateFlow<SearchState> = _searchState.asStateFlow()
 
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferences.stateIn(
         viewModelScope,
@@ -136,15 +137,21 @@ class MainViewModel(
         LibraryUiState()
     )
 
-    val globalSearchHits: StateFlow<List<GlobalSearchHit>> = combine(
+    val searchHits: StateFlow<List<GlobalSearchHit>> = combine(
         container.dbGeneration.flatMapLatest { repo.observeAllWorkspaceFiles() },
-        _globalSearch
-    ) { allHits, search ->
+        activeWorkspaceFlow,
+        _searchState
+    ) { allHits, activeWs, search ->
+        val scopedHits = if (search.searchAllWorkspaces || activeWs == null) {
+            allHits
+        } else {
+            allHits.filter { it.workspaceId == activeWs.id }
+        }
         val q = search.query.trim()
-        allHits.filter { hit ->
+        scopedHits.filter { hit ->
             val matchesQuery = q.isEmpty() ||
-                hit.file.displayName.contains(q, ignoreCase = true) ||
-                hit.workspaceName.contains(q, ignoreCase = true)
+                hit.file.tags.any { it.name.contains(q, ignoreCase = true) } ||
+                hit.file.displayName.contains(q, ignoreCase = true)
             val fileTagIds = hit.file.tags.map { it.id }.toSet()
             val matchesTags = if (search.selectedTagIds.isEmpty()) {
                 true
@@ -261,20 +268,28 @@ class MainViewModel(
         _filter.value = LibraryFilterState()
     }
 
-    fun updateGlobalSearchQuery(query: String) {
-        _globalSearch.value = _globalSearch.value.copy(query = query)
+    fun updateSearchScreenQuery(query: String) {
+        _searchState.value = _searchState.value.copy(query = query)
     }
 
-    fun toggleGlobalSearchTag(tagId: Long) {
-        val cur = _globalSearch.value
+    fun toggleSearchScreenTag(tagId: Long) {
+        val cur = _searchState.value
         val next = if (tagId in cur.selectedTagIds) cur.selectedTagIds - tagId else cur.selectedTagIds + tagId
-        _globalSearch.value = cur.copy(selectedTagIds = next)
+        _searchState.value = cur.copy(selectedTagIds = next)
     }
 
-    fun toggleGlobalSearchMode() {
-        val cur = _globalSearch.value
+    fun toggleSearchScreenMode() {
+        val cur = _searchState.value
         val next = if (cur.filterMode == FilterMode.AND) FilterMode.OR else FilterMode.AND
-        _globalSearch.value = cur.copy(filterMode = next)
+        _searchState.value = cur.copy(filterMode = next)
+    }
+
+    fun toggleSearchAllWorkspaces() {
+        val cur = _searchState.value
+        _searchState.value = cur.copy(
+            searchAllWorkspaces = !cur.searchAllWorkspaces,
+            selectedTagIds = emptySet()
+        )
     }
 
     // --- Selection ---
