@@ -153,15 +153,15 @@ fun LibraryScreen(
         drawerState = drawerState,
         gesturesEnabled = !inSelectionMode,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(268.dp)) {
+            ModalDrawerSheet(modifier = Modifier.width(304.dp)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 10.dp)
+                        .padding(vertical = 12.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -169,13 +169,13 @@ fun LibraryScreen(
                             imageVector = Icons.AutoMirrored.Filled.Label,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                         Text(
                             text = "TaSaS",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 28.sp,
+                            fontSize = 30.sp,
                             letterSpacing = 1.5.sp,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -184,12 +184,12 @@ fun LibraryScreen(
                     HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
 
                     NavigationDrawerItem(
-                        label = { Text("标签管理", style = MaterialTheme.typography.bodyMedium) },
+                        label = { Text("标签管理", style = MaterialTheme.typography.bodyLarge) },
                         badge = {
                             if (state.workspaceTags.isNotEmpty()) {
                                 Text(
                                     text = "${state.workspaceTags.size}",
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                         },
@@ -197,7 +197,7 @@ fun LibraryScreen(
                             Icon(
                                 Icons.AutoMirrored.Filled.Label,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         },
                         selected = false,
@@ -207,16 +207,16 @@ fun LibraryScreen(
                         },
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
-                            .height(44.dp)
+                            .height(50.dp)
                     )
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                     Text(
                         text = "工作区",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
                     )
 
                     state.workspaces.forEach { ws ->
@@ -224,7 +224,7 @@ fun LibraryScreen(
                             label = {
                                 Text(
                                     ws.name,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyLarge,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -232,14 +232,14 @@ fun LibraryScreen(
                             badge = {
                                 Text(
                                     text = "${ws.fileCount}",
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             },
                             icon = {
                                 Icon(
                                     Icons.Default.Folder,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             },
                             selected = ws.id == state.activeWorkspace?.id,
@@ -249,17 +249,17 @@ fun LibraryScreen(
                             },
                             modifier = Modifier
                                 .padding(NavigationDrawerItemDefaults.ItemPadding)
-                                .height(42.dp)
+                                .height(48.dp)
                         )
                     }
 
                     NavigationDrawerItem(
-                        label = { Text("管理工作区", style = MaterialTheme.typography.bodyMedium) },
+                        label = { Text("管理工作区", style = MaterialTheme.typography.bodyLarge) },
                         icon = {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         selected = false,
@@ -269,18 +269,18 @@ fun LibraryScreen(
                         },
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
-                            .height(42.dp)
+                            .height(48.dp)
                     )
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                     NavigationDrawerItem(
-                        label = { Text("设置", style = MaterialTheme.typography.bodyMedium) },
+                        label = { Text("设置", style = MaterialTheme.typography.bodyLarge) },
                         icon = {
                             Icon(
                                 Icons.Default.Settings,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         },
                         selected = false,
@@ -290,7 +290,7 @@ fun LibraryScreen(
                         },
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
-                            .height(44.dp)
+                            .height(50.dp)
                     )
                 }
             }
