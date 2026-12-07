@@ -1,0 +1,106 @@
+name: Automated Beta Release
+
+on:
+  schedule:
+    # Run every 2 days at 02:00 UTC
+    - cron: "0 2 */2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for new commits since last beta tag
+        id: check
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          LAST_BETA_TAG=$(git tag --list 'beta-*' --sort=-creatordate | head -n 1 || true)
+          if [ -n "$LAST_BETA_TAG" ]; then
+            LAST_BETA_SHA=$(git rev-list -n 1 "$LAST_BETA_TAG")
+          else
+            LAST_BETA_SHA=""
+          fi
+
+          if [ "$HEAD_SHA" = "$LAST_BETA_SHA" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "No new commits since $LAST_BETA_TAG ($LAST_BETA_SHA); skipping beta release."
+          else
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+            echo "last_tag=$LAST_BETA_TAG" >> "$GITHUB_OUTPUT"
+            echo "tag_name=beta-$(date -u +%Y%m%d)-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 17
+        if: steps.check.outputs.should_release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        if: steps.check.outputs.should_release == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.8"
+
+      - name: Run unit tests
+        if: steps.check.outputs.should_release == 'true'
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Build APK
+        if: steps.check.outputs.should_release == 'true'
+        id: build
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          TASAS_KEYSTORE_PASSWORD: ${{ secrets.TASAS_KEYSTORE_PASSWORD }}
+          TASAS_KEY_ALIAS: ${{ secrets.TASAS_KEY_ALIAS }}
+          TASAS_KEY_PASSWORD: ${{ secrets.TASAS_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+            export TASAS_KEYSTORE_PATH=/tmp/release.keystore
+            gradle assembleRelease --no-daemon
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          else
+            gradle assembleDebug --no-daemon
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          APK_OUT="TaSaS-${{ steps.check.outputs.tag_name }}.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog
+        if: steps.check.outputs.should_release == 'true'
+        id: notes
+        run: |
+          LAST_TAG="${{ steps.check.outputs.last_tag }}"
+          if [ -n "$LAST_TAG" ]; then
+            RANGE="${LAST_TAG}..HEAD"
+          else
+            RANGE="-n 10"
+          fi
+          {
+            echo "## Changes"
+            git log $RANGE --pretty=format:"- %s (%h)"
+          } > /tmp/beta_notes.md
+
+      - name: Publish Beta Pre-release
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.check.outputs.tag_name }}" \
+            "${{ steps.build.outputs.apk_path }}" \
+            --prerelease \
+            --title "TaSaS ${{ steps.check.outputs.tag_name }}" \
+            --notes-file /tmp/beta_notes.md
