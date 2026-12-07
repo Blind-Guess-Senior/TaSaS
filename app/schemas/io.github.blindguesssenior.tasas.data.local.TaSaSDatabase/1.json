@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "f8b94fd9c437d45119c848aa6d2d007e",
+    "identityHash": "e82d78bef4abbb7a165a00da33772182",
     "entities": [
       {
         "tableName": "workspaces",
@@ -334,7 +334,7 @@
       },
       {
         "tableName": "workspace_file_tags",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`workspace_id` INTEGER NOT NULL, `file_id` INTEGER NOT NULL, `tag_id` INTEGER NOT NULL, `tagged_at` INTEGER NOT NULL, PRIMARY KEY(`workspace_id`, `file_id`, `tag_id`), FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`file_id`) REFERENCES `managed_files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`workspace_id` INTEGER NOT NULL, `file_id` INTEGER NOT NULL, `tag_id` INTEGER NOT NULL, `tagged_at` INTEGER NOT NULL, `sort_order` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`workspace_id`, `file_id`, `tag_id`), FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`file_id`) REFERENCES `managed_files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "workspaceId",
@@ -359,6 +359,13 @@
             "columnName": "tagged_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sort_order",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -449,7 +456,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f8b94fd9c437d45119c848aa6d2d007e')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e82d78bef4abbb7a165a00da33772182')"
     ]
   }
 }
