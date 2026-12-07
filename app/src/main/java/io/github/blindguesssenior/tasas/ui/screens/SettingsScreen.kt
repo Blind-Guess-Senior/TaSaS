@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Restore
@@ -34,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.BuildConfig
@@ -58,6 +61,7 @@ fun SettingsScreen(
     onRestoreBackup: (Uri) -> Unit,
     onOpenRecoveryScan: () -> Unit
 ) {
+    val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
     var showTapActionDialog by remember { mutableStateOf(false) }
 
@@ -178,6 +182,20 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.app_name)) },
                 supportingContent = { Text("${BuildConfig.VERSION_NAME} · GPL-3.0") }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.keep_android_open_title)) },
+                supportingContent = { Text("keepandroidopen.org") },
+                trailingContent = {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                },
+                modifier = Modifier.clickable {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://keepandroidopen.org"))
+                        )
+                    }
+                }
             )
         }
     }

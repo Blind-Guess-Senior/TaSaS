@@ -121,6 +121,7 @@
     <string name="keep_android_open_title">Keep Android Open</string>
     <string name="keep_android_open_message">保持 Android 开放，守护自由安装独立应用的权利。</string>
     <string name="keep_android_open_action">了解更多</string>
+    <string name="keep_android_open_dont_show">不再显示</string>
 
     <!-- Snackbars -->
     <string name="msg_workspace_created">已创建工作区「%1$s」</string>

@@ -121,6 +121,7 @@
     <string name="keep_android_open_title">Keep Android Open</string>
     <string name="keep_android_open_message">Android should remain open to sideloading and independent apps.</string>
     <string name="keep_android_open_action">Learn more</string>
+    <string name="keep_android_open_dont_show">Don\'t show again</string>
 
     <!-- Snackbars -->
     <string name="msg_workspace_created">Created workspace \"%1$s\"</string>
