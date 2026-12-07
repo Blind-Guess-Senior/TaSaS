@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TaSaS</string>
+
+    <!-- Common -->
+    <string name="action_back">返回</string>
+    <string name="action_close">关闭</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_add">添加</string>
+    <string name="action_delete">删除</string>
+    <string name="action_edit">编辑</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_clear">清除</string>
+    <string name="action_more">更多</string>
+    <string name="action_new">新建</string>
+    <string name="action_search">搜索</string>
+    <string name="action_sort">排序</string>
+    <string name="action_switch_view">切换视图</string>
+    <string name="action_select_all">全选</string>
+    <string name="action_open_drawer">打开侧边栏</string>
+    <string name="action_cancel_selection">取消多选</string>
+
+    <!-- Permission screen -->
+    <string name="permission_title">需要本地文件访问权限</string>
+    <string name="permission_body">TaSaS 需要「所有文件访问权限」来浏览和关联您选择的本地文件。\n\n所有标签信息仅保存在应用内部，不会修改您的原始文件。</string>
+    <string name="permission_grant_button">前往系统设置授权</string>
+
+    <!-- Drawer & Workspaces -->
+    <string name="drawer_manage_tags">标签管理</string>
+    <string name="drawer_workspaces">工作区</string>
+    <string name="drawer_manage_workspaces">管理工作区</string>
+    <string name="drawer_settings">设置</string>
+    <string name="workspace_sheet_title">工作区</string>
+    <string name="workspace_new_title">新建工作区</string>
+    <string name="workspace_rename_title">重命名工作区</string>
+    <string name="workspace_name_label">名称</string>
+    <string name="workspace_new_name_label">新名称</string>
+    <string name="workspace_delete_title">删除工作区「%1$s」？</string>
+    <string name="workspace_delete_message">仅删除该工作区内的管理记录和标签关联，磁盘上的原始文件不会受到任何影响。</string>
+    <string name="workspace_file_count">%1$d 个文件</string>
+    <string name="add_to_workspace_title">添加到其他工作区</string>
+    <string name="add_to_workspace_empty">暂无其他工作区</string>
+
+    <!-- Library & Filtering -->
+    <string name="selection_count">已选 %1$d 项</string>
+    <string name="action_tag">打标签</string>
+    <string name="action_select_all_visible">全选当前列表</string>
+    <string name="action_add_to_other_workspace">添加到其他工作区</string>
+    <string name="action_remove_from_workspace">移出当前工作区</string>
+    <string name="action_open_file">打开文件</string>
+    <string name="action_edit_tags">设置标签</string>
+    <string name="action_open_with">选择打开方式</string>
+    <string name="action_share">分享</string>
+    <string name="action_relink_path">手动重新关联路径</string>
+    <string name="action_import">导入</string>
+    <string name="missing_files_banner">检测到 %1$d 个文件缺失</string>
+    <string name="action_scan_recover">扫描找回</string>
+    <string name="filter_untagged">无标签</string>
+    <string name="filter_match_logic">匹配逻辑</string>
+    <string name="library_empty_workspace">当前工作区还没有文件\n点击右下角 + 导入文件或文件夹</string>
+    <string name="library_empty_filtered">没有符合当前筛选条件的文件</string>
+    <string name="action_clear_filters">清除筛选</string>
+    <string name="file_missing_suffix">文件缺失</string>
+
+    <!-- Sort -->
+    <string name="sort_name_asc">按名称 A→Z</string>
+    <string name="sort_added_desc">按添加时间（新→旧）</string>
+    <string name="sort_modified_desc">按修改时间（新→旧）</string>
+    <string name="sort_size_desc">按大小（大→小）</string>
+
+    <!-- Tags -->
+    <string name="tag_input_label">输入标签名</string>
+    <string name="tag_workspace_empty">当前工作区暂无标签</string>
+    <string name="tag_order_title">标签顺序</string>
+    <string name="tag_move_up">上移</string>
+    <string name="tag_move_down">下移</string>
+    <string name="batch_tag_title">批量标签（已选 %1$d 个文件）</string>
+    <string name="batch_tag_add">+ 打标</string>
+    <string name="batch_tag_remove">- 移除</string>
+    <string name="tag_manager_title">标签 · %1$s</string>
+    <string name="tag_new">新建标签</string>
+    <string name="tag_edit">编辑标签</string>
+    <string name="tag_no_color">无颜色</string>
+
+    <!-- File Picker -->
+    <string name="picker_title_import">导入</string>
+    <string name="picker_title_relink">重新关联</string>
+    <string name="picker_title_recovery">选择目录</string>
+    <string name="picker_internal_storage">内部存储</string>
+    <string name="picker_parent_dir">.. 返回上一级</string>
+    <string name="picker_import_count">导入 (%1$d)</string>
+    <string name="picker_scan_dir">扫描此目录</string>
+
+    <!-- Search -->
+    <string name="search_hint_workspace">搜索文件或 #标签</string>
+    <string name="search_hint_all">搜索全部工作区（#标签 或文件名）</string>
+    <string name="search_include_other_workspaces">包含其他工作区</string>
+    <string name="search_empty">未找到匹配的文件</string>
+
+    <!-- Settings -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_dynamic_color">动态取色</string>
+    <string name="settings_section_interaction">交互</string>
+    <string name="settings_tap_action">单击文件</string>
+    <string name="tap_action_open">打开文件</string>
+    <string name="tap_action_tag">修改标签</string>
+    <string name="settings_always_ask_open">总是询问打开方式</string>
+    <string name="settings_section_data">数据</string>
+    <string name="settings_export_backup">导出备份</string>
+    <string name="settings_restore_backup">恢复备份</string>
+    <string name="settings_recover_missing">找回缺失文件</string>
+    <string name="settings_section_about">关于</string>
+
+    <!-- Snackbars -->
+    <string name="msg_workspace_created">已创建工作区「%1$s」</string>
+    <string name="msg_workspace_renamed">已重命名为「%1$s」</string>
+    <string name="msg_workspace_deleted">已删除工作区</string>
+    <string name="msg_files_imported">已导入 %1$d 个文件</string>
+    <string name="msg_files_removed">已移出 %1$d 个文件</string>
+    <string name="msg_files_added_to_workspace">已将 %1$d 个文件加入工作区</string>
+    <string name="msg_tag_updated">已更新标签</string>
+    <string name="msg_tag_removed">已移除标签</string>
+    <string name="msg_batch_tag_added">已为 %1$d 个文件添加标签</string>
+    <string name="msg_batch_tag_removed">已从 %1$d 个文件移除标签</string>
+    <string name="msg_relinked">已重新关联到 %1$s</string>
+    <string name="msg_recovered_count">已找回 %1$d 个缺失文件</string>
+    <string name="msg_recovered_none">未找到匹配的缺失文件</string>
+    <string name="msg_backup_exported">备份已导出</string>
+    <string name="msg_backup_restored">备份已恢复</string>
+    <string name="msg_operation_failed">操作失败</string>
+</resources>

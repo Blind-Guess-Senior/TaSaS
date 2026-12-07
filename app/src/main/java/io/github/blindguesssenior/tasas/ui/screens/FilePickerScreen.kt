@@ -44,8 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import java.io.File
@@ -70,16 +72,16 @@ fun FilePickerScreen(
 
     val canGoUp = currentDir.absolutePath != rootStorage.absolutePath && currentDir.parentFile != null
 
-    // Intercept system back button to go up one directory first
     BackHandler(enabled = canGoUp) {
         currentDir.parentFile?.let { currentDir = it }
     }
 
-    val breadcrumbs = remember(currentDir, rootStorage) {
+    val internalLabel = stringResource(R.string.picker_internal_storage)
+    val breadcrumbs = remember(currentDir, rootStorage, internalLabel) {
         val segments = mutableListOf<Pair<String, File>>()
         val rootPath = rootStorage.absolutePath
         val rel = currentDir.absolutePath.removePrefix(rootPath).trimStart(File.separatorChar)
-        segments.add("内部存储" to rootStorage)
+        segments.add(internalLabel to rootStorage)
         if (rel.isNotEmpty()) {
             var acc = rootStorage
             rel.split(File.separatorChar).filter { it.isNotEmpty() }.forEach { part ->
@@ -108,11 +110,13 @@ fun FilePickerScreen(
         ).filter { it.second.exists() && it.second.isDirectory }
     }
 
-    val title = when (mode) {
-        PickerMode.IMPORT_FILES -> "导入"
-        PickerMode.RELINK_SINGLE_FILE -> "重新关联"
-        PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> "选择目录"
-    }
+    val title = stringResource(
+        when (mode) {
+            PickerMode.IMPORT_FILES -> R.string.picker_title_import
+            PickerMode.RELINK_SINGLE_FILE -> R.string.picker_title_relink
+            PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> R.string.picker_title_recovery
+        }
+    )
 
     Scaffold(
         topBar = {
@@ -120,7 +124,10 @@ fun FilePickerScreen(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "关闭")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_close)
+                        )
                     }
                 },
                 actions = {
@@ -134,7 +141,10 @@ fun FilePickerScreen(
                                 selectedPaths + allPaths
                             }
                         }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "全选当前目录")
+                            Icon(
+                                Icons.Default.SelectAll,
+                                contentDescription = stringResource(R.string.action_select_all)
+                            )
                         }
                     }
                 }
@@ -159,7 +169,7 @@ fun FilePickerScreen(
                                 ) {
                                     Icon(Icons.Default.Check, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("导入 (${selectedPaths.size})")
+                                    Text(stringResource(R.string.picker_import_count, selectedPaths.size))
                                 }
                             }
                         }
@@ -182,7 +192,7 @@ fun FilePickerScreen(
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("扫描此目录")
+                                Text(stringResource(R.string.picker_scan_dir))
                             }
                         }
                     }
@@ -197,7 +207,6 @@ fun FilePickerScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Quick directory shortcuts when at root
             if (currentDir.absolutePath == rootStorage.absolutePath && quickDirs.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -215,7 +224,6 @@ fun FilePickerScreen(
                 }
             }
 
-            // Interactive breadcrumb bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -253,11 +261,11 @@ fun FilePickerScreen(
                 if (canGoUp) {
                     item(key = "__parent__") {
                         ListItem(
-                            headlineContent = { Text(".. 返回上一级") },
+                            headlineContent = { Text(stringResource(R.string.picker_parent_dir)) },
                             leadingContent = {
                                 Icon(
                                     imageVector = Icons.Default.SubdirectoryArrowLeft,
-                                    contentDescription = "返回上一级",
+                                    contentDescription = stringResource(R.string.picker_parent_dir),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(28.dp)
                                 )
@@ -279,7 +287,7 @@ fun FilePickerScreen(
                             leadingContent = {
                                 Icon(
                                     imageVector = Icons.Default.Folder,
-                                    contentDescription = "文件夹",
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(36.dp)
                                 )

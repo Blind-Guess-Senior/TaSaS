@@ -34,8 +34,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.BuildConfig
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
@@ -74,10 +76,13 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("设置") },
+                title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
                     }
                 }
             )
@@ -89,23 +94,25 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            SectionHeader("外观")
+            SectionHeader(stringResource(R.string.settings_section_appearance))
             ListItem(
-                headlineContent = { Text("主题") },
+                headlineContent = { Text(stringResource(R.string.settings_theme)) },
                 supportingContent = {
                     Text(
-                        when (preferences.themeMode) {
-                            ThemeMode.SYSTEM -> "跟随系统"
-                            ThemeMode.LIGHT -> "浅色"
-                            ThemeMode.DARK -> "深色"
-                        }
+                        stringResource(
+                            when (preferences.themeMode) {
+                                ThemeMode.SYSTEM -> R.string.theme_system
+                                ThemeMode.LIGHT -> R.string.theme_light
+                                ThemeMode.DARK -> R.string.theme_dark
+                            }
+                        )
                     )
                 },
                 modifier = Modifier.clickable { showThemeDialog = true }
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ListItem(
-                    headlineContent = { Text("动态取色") },
+                    headlineContent = { Text(stringResource(R.string.settings_dynamic_color)) },
                     trailingContent = {
                         Switch(
                             checked = preferences.dynamicColor,
@@ -116,22 +123,24 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
-            SectionHeader("交互")
+            SectionHeader(stringResource(R.string.settings_section_interaction))
 
             ListItem(
-                headlineContent = { Text("单击文件") },
+                headlineContent = { Text(stringResource(R.string.settings_tap_action)) },
                 supportingContent = {
                     Text(
-                        when (preferences.fileTapAction) {
-                            FileTapAction.OPEN_FILE -> "打开文件"
-                            FileTapAction.EDIT_TAGS -> "修改标签"
-                        }
+                        stringResource(
+                            when (preferences.fileTapAction) {
+                                FileTapAction.OPEN_FILE -> R.string.tap_action_open
+                                FileTapAction.EDIT_TAGS -> R.string.tap_action_tag
+                            }
+                        )
                     )
                 },
                 modifier = Modifier.clickable { showTapActionDialog = true }
             )
             ListItem(
-                headlineContent = { Text("总是询问打开方式") },
+                headlineContent = { Text(stringResource(R.string.settings_always_ask_open)) },
                 trailingContent = {
                     Switch(
                         checked = preferences.alwaysAskOpenWith,
@@ -141,10 +150,10 @@ fun SettingsScreen(
             )
 
             HorizontalDivider()
-            SectionHeader("数据")
+            SectionHeader(stringResource(R.string.settings_section_data))
 
             ListItem(
-                headlineContent = { Text("导出备份") },
+                headlineContent = { Text(stringResource(R.string.settings_export_backup)) },
                 leadingContent = { Icon(Icons.Default.Backup, contentDescription = null) },
                 modifier = Modifier.clickable {
                     val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -152,22 +161,22 @@ fun SettingsScreen(
                 }
             )
             ListItem(
-                headlineContent = { Text("恢复备份") },
+                headlineContent = { Text(stringResource(R.string.settings_restore_backup)) },
                 leadingContent = { Icon(Icons.Default.Restore, contentDescription = null) },
                 modifier = Modifier.clickable {
                     restoreLauncher.launch(arrayOf("*/*"))
                 }
             )
             ListItem(
-                headlineContent = { Text("找回缺失文件") },
+                headlineContent = { Text(stringResource(R.string.settings_recover_missing)) },
                 leadingContent = { Icon(Icons.Default.FindReplace, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onOpenRecoveryScan)
             )
 
             HorizontalDivider()
-            SectionHeader("关于")
+            SectionHeader(stringResource(R.string.settings_section_about))
             ListItem(
-                headlineContent = { Text("TaSaS") },
+                headlineContent = { Text(stringResource(R.string.app_name)) },
                 supportingContent = { Text("${BuildConfig.VERSION_NAME} · GPL-3.0") }
             )
         }
@@ -176,18 +185,20 @@ fun SettingsScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
-            title = { Text("主题") },
+            title = { Text(stringResource(R.string.settings_theme)) },
             text = {
                 Column {
                     ThemeMode.entries.forEach { mode ->
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    when (mode) {
-                                        ThemeMode.SYSTEM -> "跟随系统"
-                                        ThemeMode.LIGHT -> "浅色"
-                                        ThemeMode.DARK -> "深色"
-                                    }
+                                    stringResource(
+                                        when (mode) {
+                                            ThemeMode.SYSTEM -> R.string.theme_system
+                                            ThemeMode.LIGHT -> R.string.theme_light
+                                            ThemeMode.DARK -> R.string.theme_dark
+                                        }
+                                    )
                                 )
                             },
                             leadingContent = {
@@ -208,7 +219,9 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) { Text("关闭") }
+                TextButton(onClick = { showThemeDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
             }
         )
     }
@@ -216,17 +229,19 @@ fun SettingsScreen(
     if (showTapActionDialog) {
         AlertDialog(
             onDismissRequest = { showTapActionDialog = false },
-            title = { Text("单击文件") },
+            title = { Text(stringResource(R.string.settings_tap_action)) },
             text = {
                 Column {
                     FileTapAction.entries.forEach { action ->
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    when (action) {
-                                        FileTapAction.OPEN_FILE -> "打开文件"
-                                        FileTapAction.EDIT_TAGS -> "修改标签"
-                                    }
+                                    stringResource(
+                                        when (action) {
+                                            FileTapAction.OPEN_FILE -> R.string.tap_action_open
+                                            FileTapAction.EDIT_TAGS -> R.string.tap_action_tag
+                                        }
+                                    )
                                 )
                             },
                             leadingContent = {
@@ -247,7 +262,9 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTapActionDialog = false }) { Text("关闭") }
+                TextButton(onClick = { showTapActionDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
             }
         )
     }

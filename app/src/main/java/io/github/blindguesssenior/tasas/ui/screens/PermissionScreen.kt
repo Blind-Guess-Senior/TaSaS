@@ -18,8 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.blindguesssenior.tasas.R
 
 @Composable
 fun PermissionScreen(
@@ -41,13 +43,13 @@ fun PermissionScreen(
             )
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "TaSaS 需要本地文件访问权限",
+                text = stringResource(R.string.permission_title),
                 style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "TaSaS 需要「所有文件访问权限」来浏览和关联您选择的本地文件。\n\n所有标签信息仅保存在应用内部，不会修改您的原始文件。",
+                text = stringResource(R.string.permission_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -57,7 +59,7 @@ fun PermissionScreen(
                 onClick = onRequestPermission,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("前往系统设置授权")
+                Text(stringResource(R.string.permission_grant_button))
             }
         }
     }

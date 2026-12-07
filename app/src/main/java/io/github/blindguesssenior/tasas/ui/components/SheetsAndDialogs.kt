@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,8 +58,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
 import io.github.blindguesssenior.tasas.data.repository.TagItem
@@ -92,11 +93,11 @@ fun WorkspaceSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("工作区", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.workspace_sheet_title), style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("新建")
+                    Text(stringResource(R.string.action_new))
                 }
             }
             HorizontalDivider()
@@ -105,12 +106,12 @@ fun WorkspaceSheet(
                     val isActive = ws.id == activeWorkspaceId
                     ListItem(
                         headlineContent = { Text(ws.name) },
-                        supportingContent = { Text("${ws.fileCount} 个文件") },
+                        supportingContent = { Text(stringResource(R.string.workspace_file_count, ws.fileCount)) },
                         leadingContent = {
                             if (isActive) {
                                 Icon(
                                     Icons.Default.Check,
-                                    contentDescription = "Active",
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -118,11 +119,11 @@ fun WorkspaceSheet(
                         trailingContent = {
                             Row {
                                 IconButton(onClick = { renamingWorkspace = ws }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "重命名")
+                                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_rename))
                                 }
                                 if (workspaces.size > 1) {
                                     IconButton(onClick = { deletingWorkspace = ws }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "删除")
+                                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
                                     }
                                 }
                             }
@@ -140,8 +141,8 @@ fun WorkspaceSheet(
 
     if (showCreateDialog) {
         TextInputDialog(
-            title = "新建工作区",
-            label = "名称",
+            title = stringResource(R.string.workspace_new_title),
+            label = stringResource(R.string.workspace_name_label),
             initialValue = "",
             onDismiss = { showCreateDialog = false },
             onConfirm = {
@@ -153,8 +154,8 @@ fun WorkspaceSheet(
 
     renamingWorkspace?.let { ws ->
         TextInputDialog(
-            title = "重命名工作区",
-            label = "新名称",
+            title = stringResource(R.string.workspace_rename_title),
+            label = stringResource(R.string.workspace_new_name_label),
             initialValue = ws.name,
             onDismiss = { renamingWorkspace = null },
             onConfirm = {
@@ -167,16 +168,18 @@ fun WorkspaceSheet(
     deletingWorkspace?.let { ws ->
         AlertDialog(
             onDismissRequest = { deletingWorkspace = null },
-            title = { Text("删除工作区「${ws.name}」？") },
-            text = { Text("仅删除该工作区内的管理记录和标签关联，磁盘上的原始文件不会受到任何影响。") },
+            title = { Text(stringResource(R.string.workspace_delete_title, ws.name)) },
+            text = { Text(stringResource(R.string.workspace_delete_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     onDelete(ws.id)
                     deletingWorkspace = null
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { deletingWorkspace = null }) { Text("取消") }
+                TextButton(onClick = { deletingWorkspace = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }
@@ -204,8 +207,6 @@ fun SingleFileTagSheet(
         selectedIds.mapNotNull { tagLookup[it] }
     }
 
-    // Suggest existing global tags only when user is actively typing, so unrelated tags
-    // never pollute the workspace view.
     val suggestions = remember(newTagName, allGlobalTags, workspaceTags) {
         val q = newTagName.trim()
         if (q.isEmpty()) {
@@ -256,7 +257,7 @@ fun SingleFileTagSheet(
                 OutlinedTextField(
                     value = newTagName,
                     onValueChange = { newTagName = it },
-                    label = { Text("输入标签名") },
+                    label = { Text(stringResource(R.string.tag_input_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitNewTag() }),
@@ -266,7 +267,7 @@ fun SingleFileTagSheet(
                     enabled = newTagName.trim().isNotEmpty(),
                     onClick = submitNewTag
                 ) {
-                    Text("添加")
+                    Text(stringResource(R.string.action_add))
                 }
             }
 
@@ -296,7 +297,7 @@ fun SingleFileTagSheet(
 
             if (workspaceTags.isEmpty()) {
                 Text(
-                    text = "当前工作区暂无标签",
+                    text = stringResource(R.string.tag_workspace_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -343,7 +344,7 @@ fun SingleFileTagSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "标签顺序",
+                        text = stringResource(R.string.tag_order_title),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -394,7 +395,7 @@ fun SingleFileTagSheet(
                                     ) {
                                         Icon(
                                             Icons.Default.KeyboardArrowUp,
-                                            contentDescription = "上移",
+                                            contentDescription = stringResource(R.string.tag_move_up),
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -410,7 +411,7 @@ fun SingleFileTagSheet(
                                     ) {
                                         Icon(
                                             Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "下移",
+                                            contentDescription = stringResource(R.string.tag_move_down),
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -444,7 +445,10 @@ fun BatchTagSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Text("批量标签操作（已选 $selectedCount 个文件）", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(R.string.batch_tag_title, selectedCount),
+                style = MaterialTheme.typography.titleMedium
+            )
             Spacer(Modifier.height(12.dp))
 
             val submitBatchTag = {
@@ -465,7 +469,7 @@ fun BatchTagSheet(
                 OutlinedTextField(
                     value = newTagName,
                     onValueChange = { newTagName = it },
-                    label = { Text("输入标签名") },
+                    label = { Text(stringResource(R.string.tag_input_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitBatchTag() }),
@@ -475,7 +479,7 @@ fun BatchTagSheet(
                     enabled = newTagName.trim().isNotEmpty(),
                     onClick = submitBatchTag
                 ) {
-                    Text("添加")
+                    Text(stringResource(R.string.action_add))
                 }
             }
 
@@ -501,10 +505,10 @@ fun BatchTagSheet(
                         trailingContent = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { onBatchAddTag(tag.id) }) {
-                                    Text("+ 打标")
+                                    Text(stringResource(R.string.batch_tag_add))
                                 }
                                 TextButton(onClick = { onBatchRemoveTag(tag.id) }) {
-                                    Text("- 移除")
+                                    Text(stringResource(R.string.batch_tag_remove))
                                 }
                             }
                         }
@@ -540,18 +544,21 @@ fun TagManagerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("管理「$workspaceName」标签", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = stringResource(R.string.tag_manager_title, workspaceName),
+                    style = MaterialTheme.typography.titleMedium
+                )
                 TextButton(onClick = { showCreate = true }) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("新建标签")
+                    Text(stringResource(R.string.tag_new))
                 }
             }
             HorizontalDivider()
 
             if (workspaceTags.isEmpty()) {
                 Text(
-                    text = "该工作区还没有标签。",
+                    text = stringResource(R.string.tag_workspace_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 24.dp)
@@ -561,7 +568,7 @@ fun TagManagerSheet(
                     items(workspaceTags, key = { it.id }) { tag ->
                         ListItem(
                             headlineContent = { Text(tag.name) },
-                            supportingContent = { Text("${tag.fileCount} 个文件") },
+                            supportingContent = { Text(stringResource(R.string.workspace_file_count, tag.fileCount)) },
                             leadingContent = if (tag.colorArgb != 0) {
                                 {
                                     Box(
@@ -577,10 +584,10 @@ fun TagManagerSheet(
                             trailingContent = {
                                 Row {
                                     IconButton(onClick = { editingTag = tag }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "编辑")
+                                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit))
                                     }
                                     IconButton(onClick = { onRemoveTagFromWorkspace(tag.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "从此工作区移除")
+                                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
                                     }
                                 }
                             }
@@ -594,7 +601,7 @@ fun TagManagerSheet(
 
     if (showCreate) {
         TagEditDialog(
-            title = "新建标签",
+            title = stringResource(R.string.tag_new),
             initialName = "",
             initialColor = TagColorPalette.NO_COLOR,
             onDismiss = { showCreate = false },
@@ -607,7 +614,7 @@ fun TagManagerSheet(
 
     editingTag?.let { tag ->
         TagEditDialog(
-            title = "编辑标签",
+            title = stringResource(R.string.tag_edit),
             initialName = tag.name,
             initialColor = tag.colorArgb,
             onDismiss = { editingTag = null },
@@ -629,16 +636,16 @@ fun AddToWorkspaceDialog(
     val candidates = workspaces.filter { it.id != activeWorkspaceId }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加到其他工作区") },
+        title = { Text(stringResource(R.string.add_to_workspace_title)) },
         text = {
             if (candidates.isEmpty()) {
-                Text("暂无其他工作区，请先新建一个工作区。")
+                Text(stringResource(R.string.add_to_workspace_empty))
             } else {
                 Column {
                     candidates.forEach { ws ->
                         ListItem(
                             headlineContent = { Text(ws.name) },
-                            supportingContent = { Text("${ws.fileCount} 个文件") },
+                            supportingContent = { Text(stringResource(R.string.workspace_file_count, ws.fileCount)) },
                             modifier = Modifier.clickable {
                                 onTargetSelected(ws.id)
                                 onDismiss()
@@ -649,7 +656,7 @@ fun AddToWorkspaceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         }
     )
 }
@@ -679,10 +686,10 @@ private fun TextInputDialog(
             TextButton(
                 enabled = text.trim().isNotEmpty(),
                 onClick = { onConfirm(text.trim()) }
-            ) { Text("确定") }
+            ) { Text(stringResource(R.string.action_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -706,7 +713,7 @@ private fun TagEditDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("标签名称") },
+                    label = { Text(stringResource(R.string.tag_input_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -721,7 +728,7 @@ private fun TagEditDialog(
                     FilterChip(
                         selected = noColorSelected,
                         onClick = { selectedColor = TagColorPalette.NO_COLOR },
-                        label = { Text("无颜色") }
+                        label = { Text(stringResource(R.string.tag_no_color)) }
                     )
                     TagColorPalette.colors.forEach { argb ->
                         val isSelected = argb == selectedColor
@@ -761,10 +768,10 @@ private fun TagEditDialog(
             TextButton(
                 enabled = name.trim().isNotEmpty(),
                 onClick = { onConfirm(name.trim(), selectedColor) }
-            ) { Text("确定") }
+            ) { Text(stringResource(R.string.action_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }

@@ -13,9 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class AppContainer(private val context: Context) {
+class AppContainer(val appContext: Context) {
     @Volatile
-    private var _database: TaSaSDatabase = TaSaSDatabase.create(context)
+    private var _database: TaSaSDatabase = TaSaSDatabase.create(appContext)
 
     private val _dbGeneration = MutableStateFlow(0)
     val dbGeneration: StateFlow<Int> = _dbGeneration.asStateFlow()
@@ -23,15 +23,15 @@ class AppContainer(private val context: Context) {
     val database: TaSaSDatabase
         get() = _database
 
-    val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(context)
+    val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(appContext)
 
     val repository: TaSaSRepository = TaSaSRepository(dbProvider = { _database })
 
     val backupManager: DatabaseBackupManager = DatabaseBackupManager(
-        context = context,
+        context = appContext,
         databaseProvider = { _database },
         onDatabaseReplaced = {
-            _database = TaSaSDatabase.create(context)
+            _database = TaSaSDatabase.create(appContext)
             _dbGeneration.value = _dbGeneration.value + 1
         }
     )

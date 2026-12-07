@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.blindguesssenior.tasas.AppContainer
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
@@ -63,6 +64,7 @@ class MainViewModel(
     private val repo get() = container.repository
     private val prefsRepo get() = container.preferencesRepository
     private val backupManager get() = container.backupManager
+    private fun str(resId: Int, vararg args: Any): String = container.appContext.getString(resId, *args)
 
     private val _filter = MutableStateFlow(LibraryFilterState())
     private val _selectedFileIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -202,17 +204,17 @@ class MainViewModel(
                     prefsRepo.setActiveWorkspaceId(newId)
                     _filter.value = LibraryFilterState()
                     _selectedFileIds.value = emptySet()
-                    showMessage("已创建工作区「${name.trim()}」")
+                    showMessage(str(R.string.msg_workspace_created, name.trim()))
                 }
-                .onFailure { showMessage(it.message ?: "创建工作区失败") }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
     }
 
     fun renameWorkspace(id: Long, newName: String) {
         viewModelScope.launch {
             repo.renameWorkspace(id, newName)
-                .onSuccess { showMessage("已重命名为「${newName.trim()}」") }
-                .onFailure { showMessage(it.message ?: "重命名失败") }
+                .onSuccess { showMessage(str(R.string.msg_workspace_renamed, newName.trim())) }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
     }
 
@@ -226,9 +228,9 @@ class MainViewModel(
                     }
                     _filter.value = LibraryFilterState()
                     _selectedFileIds.value = emptySet()
-                    showMessage("已删除工作区（本地文件未受影响）")
+                    showMessage(str(R.string.msg_workspace_deleted))
                 }
-                .onFailure { showMessage(it.message ?: "删除失败") }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
     }
 
@@ -336,7 +338,7 @@ class MainViewModel(
             _isBusy.value = true
             try {
                 val count = repo.importFiles(wsId, files)
-                showMessage("已导入 $count 个文件到当前工作区")
+                showMessage(str(R.string.msg_files_imported, count))
             } finally {
                 _isBusy.value = false
             }
@@ -348,7 +350,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.removeFilesFromWorkspace(wsId, fileIds)
             _selectedFileIds.value = _selectedFileIds.value - fileIds.toSet()
-            showMessage("已从当前工作区移除 ${fileIds.size} 个文件（原文件不受影响）")
+            showMessage(str(R.string.msg_files_removed, fileIds.size))
         }
     }
 
@@ -356,7 +358,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.addFilesToWorkspace(targetWorkspaceId, fileIds)
             _selectedFileIds.value = emptySet()
-            showMessage("已将 ${fileIds.size} 个文件加入目标工作区")
+            showMessage(str(R.string.msg_files_added_to_workspace, fileIds.size))
         }
     }
 
@@ -367,15 +369,15 @@ class MainViewModel(
                 .onSuccess { tagId ->
                     onCreated(tagId)
                 }
-                .onFailure { showMessage(it.message ?: "创建标签失败") }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
     }
 
     fun updateTag(tagId: Long, newName: String, colorArgb: Int) {
         viewModelScope.launch {
             repo.updateTag(tagId, newName, colorArgb)
-                .onSuccess { showMessage("已更新标签") }
-                .onFailure { showMessage(it.message ?: "更新标签失败") }
+                .onSuccess { showMessage(str(R.string.msg_tag_updated)) }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
     }
 
@@ -384,7 +386,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.removeTagFromWorkspace(wsId, tagId)
             _filter.value = _filter.value.copy(selectedTagIds = _filter.value.selectedTagIds - tagId)
-            showMessage("已从当前工作区移除标签")
+            showMessage(str(R.string.msg_tag_removed))
         }
     }
 
@@ -399,7 +401,7 @@ class MainViewModel(
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
             repo.batchAddTag(wsId, fileIds, tagId)
-            showMessage("已为 ${fileIds.size} 个文件添加标签")
+            showMessage(str(R.string.msg_batch_tag_added, fileIds.size))
         }
     }
 
@@ -407,7 +409,7 @@ class MainViewModel(
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
             repo.batchRemoveTag(wsId, fileIds, tagId)
-            showMessage("已从 ${fileIds.size} 个文件移除标签")
+            showMessage(str(R.string.msg_batch_tag_removed, fileIds.size))
         }
     }
 
@@ -416,8 +418,8 @@ class MainViewModel(
     fun relinkFile(fileId: Long, newFile: File) {
         viewModelScope.launch {
             repo.relinkFile(fileId, newFile)
-                .onSuccess { showMessage("已重新关联到 ${newFile.name}") }
-                .onFailure { showMessage(it.message ?: "重新关联失败") }
+                .onSuccess { showMessage(str(R.string.msg_relinked, newFile.name)) }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
     }
 
@@ -427,9 +429,9 @@ class MainViewModel(
             try {
                 val count = repo.recoverMissingFilesInDirectory(rootDir)
                 if (count > 0) {
-                    showMessage("已找回 $count 个缺失文件")
+                    showMessage(str(R.string.msg_recovered_count, count))
                 } else {
-                    showMessage("未在所选目录中找到匹配的缺失文件")
+                    showMessage(str(R.string.msg_recovered_none))
                 }
             } finally {
                 _isBusy.value = false
@@ -444,8 +446,8 @@ class MainViewModel(
             _isBusy.value = true
             try {
                 backupManager.exportBackup(uri)
-                    .onSuccess { showMessage("备份已导出") }
-                    .onFailure { showMessage("导出失败: ${it.message}") }
+                    .onSuccess { showMessage(str(R.string.msg_backup_exported)) }
+                    .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
             } finally {
                 _isBusy.value = false
             }
@@ -462,9 +464,9 @@ class MainViewModel(
                         prefsRepo.setActiveWorkspaceId(wsId)
                         _filter.value = LibraryFilterState()
                         _selectedFileIds.value = emptySet()
-                        showMessage("备份已恢复")
+                        showMessage(str(R.string.msg_backup_restored))
                     }
-                    .onFailure { showMessage("恢复失败: ${it.message}") }
+                    .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
             } finally {
                 _isBusy.value = false
             }

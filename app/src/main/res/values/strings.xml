@@ -1,4 +1,137 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TaSaS</string>
+
+    <!-- Common -->
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_add">Add</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_more">More</string>
+    <string name="action_new">New</string>
+    <string name="action_search">Search</string>
+    <string name="action_sort">Sort</string>
+    <string name="action_switch_view">Switch view</string>
+    <string name="action_select_all">Select all</string>
+    <string name="action_open_drawer">Open menu</string>
+    <string name="action_cancel_selection">Cancel selection</string>
+
+    <!-- Permission screen -->
+    <string name="permission_title">Storage access required</string>
+    <string name="permission_body">TaSaS needs All Files Access to browse and reference the local files you choose.\n\nTags are stored locally inside the app and never modify your files.</string>
+    <string name="permission_grant_button">Grant in system settings</string>
+
+    <!-- Drawer & Workspaces -->
+    <string name="drawer_manage_tags">Tags</string>
+    <string name="drawer_workspaces">Workspaces</string>
+    <string name="drawer_manage_workspaces">Manage workspaces</string>
+    <string name="drawer_settings">Settings</string>
+    <string name="workspace_sheet_title">Workspaces</string>
+    <string name="workspace_new_title">New workspace</string>
+    <string name="workspace_rename_title">Rename workspace</string>
+    <string name="workspace_name_label">Name</string>
+    <string name="workspace_new_name_label">New name</string>
+    <string name="workspace_delete_title">Delete workspace \"%1$s\"?</string>
+    <string name="workspace_delete_message">Only records and tags in this workspace will be removed. Your local files will not be touched.</string>
+    <string name="workspace_file_count">%1$d files</string>
+    <string name="add_to_workspace_title">Add to workspace</string>
+    <string name="add_to_workspace_empty">No other workspaces available.</string>
+
+    <!-- Library & Filtering -->
+    <string name="selection_count">%1$d selected</string>
+    <string name="action_tag">Tag</string>
+    <string name="action_select_all_visible">Select all visible</string>
+    <string name="action_add_to_other_workspace">Add to workspace</string>
+    <string name="action_remove_from_workspace">Remove from workspace</string>
+    <string name="action_open_file">Open file</string>
+    <string name="action_edit_tags">Edit tags</string>
+    <string name="action_open_with">Open with</string>
+    <string name="action_share">Share</string>
+    <string name="action_relink_path">Relink file</string>
+    <string name="action_import">Import</string>
+    <string name="missing_files_banner">%1$d missing files</string>
+    <string name="action_scan_recover">Recover</string>
+    <string name="filter_untagged">Untagged</string>
+    <string name="filter_match_logic">Match</string>
+    <string name="library_empty_workspace">No files in this workspace yet.\nTap + to import files or folders.</string>
+    <string name="library_empty_filtered">No matching files</string>
+    <string name="action_clear_filters">Clear filters</string>
+    <string name="file_missing_suffix">Missing</string>
+
+    <!-- Sort -->
+    <string name="sort_name_asc">Name (A–Z)</string>
+    <string name="sort_added_desc">Date added (newest)</string>
+    <string name="sort_modified_desc">Date modified (newest)</string>
+    <string name="sort_size_desc">Size (largest)</string>
+
+    <!-- Tags -->
+    <string name="tag_input_label">Tag name</string>
+    <string name="tag_workspace_empty">No tags in this workspace yet</string>
+    <string name="tag_order_title">Tag order</string>
+    <string name="tag_move_up">Move up</string>
+    <string name="tag_move_down">Move down</string>
+    <string name="batch_tag_title">Tag %1$d files</string>
+    <string name="batch_tag_add">+ Add</string>
+    <string name="batch_tag_remove">- Remove</string>
+    <string name="tag_manager_title">Tags · %1$s</string>
+    <string name="tag_new">New tag</string>
+    <string name="tag_edit">Edit tag</string>
+    <string name="tag_no_color">No color</string>
+
+    <!-- File Picker -->
+    <string name="picker_title_import">Import</string>
+    <string name="picker_title_relink">Relink file</string>
+    <string name="picker_title_recovery">Select folder</string>
+    <string name="picker_internal_storage">Internal storage</string>
+    <string name="picker_parent_dir">.. Parent folder</string>
+    <string name="picker_import_count">Import (%1$d)</string>
+    <string name="picker_scan_dir">Scan this folder</string>
+
+    <!-- Search -->
+    <string name="search_hint_workspace">Search files or #tags</string>
+    <string name="search_hint_all">Search all workspaces (#tags or files)</string>
+    <string name="search_include_other_workspaces">Include other workspaces</string>
+    <string name="search_empty">No matching files</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Dynamic color</string>
+    <string name="settings_section_interaction">Interaction</string>
+    <string name="settings_tap_action">Tap file</string>
+    <string name="tap_action_open">Open file</string>
+    <string name="tap_action_tag">Edit tags</string>
+    <string name="settings_always_ask_open">Always ask open with</string>
+    <string name="settings_section_data">Data</string>
+    <string name="settings_export_backup">Export backup</string>
+    <string name="settings_restore_backup">Restore backup</string>
+    <string name="settings_recover_missing">Recover missing files</string>
+    <string name="settings_section_about">About</string>
+
+    <!-- Snackbars -->
+    <string name="msg_workspace_created">Created workspace \"%1$s\"</string>
+    <string name="msg_workspace_renamed">Renamed to \"%1$s\"</string>
+    <string name="msg_workspace_deleted">Workspace deleted</string>
+    <string name="msg_files_imported">Imported %1$d files</string>
+    <string name="msg_files_removed">Removed %1$d files from workspace</string>
+    <string name="msg_files_added_to_workspace">Added %1$d files to workspace</string>
+    <string name="msg_tag_updated">Tag updated</string>
+    <string name="msg_tag_removed">Tag removed from workspace</string>
+    <string name="msg_batch_tag_added">Tagged %1$d files</string>
+    <string name="msg_batch_tag_removed">Removed tag from %1$d files</string>
+    <string name="msg_relinked">Relinked to %1$s</string>
+    <string name="msg_recovered_count">Recovered %1$d missing files</string>
+    <string name="msg_recovered_none">No matching missing files found</string>
+    <string name="msg_backup_exported">Backup exported</string>
+    <string name="msg_backup_restored">Backup restored</string>
+    <string name="msg_operation_failed">Operation failed</string>
 </resources>

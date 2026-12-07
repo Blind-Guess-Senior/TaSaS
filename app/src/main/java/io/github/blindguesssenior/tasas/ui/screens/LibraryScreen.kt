@@ -79,11 +79,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
@@ -171,7 +173,7 @@ fun LibraryScreen(
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
-                            text = "TaSaS",
+                            text = stringResource(R.string.app_name),
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 30.sp,
@@ -183,7 +185,7 @@ fun LibraryScreen(
                     HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
 
                     NavigationDrawerItem(
-                        label = { Text("标签管理", style = MaterialTheme.typography.bodyLarge) },
+                        label = { Text(stringResource(R.string.drawer_manage_tags), style = MaterialTheme.typography.bodyLarge) },
                         badge = {
                             if (state.workspaceTags.isNotEmpty()) {
                                 Text(
@@ -212,7 +214,7 @@ fun LibraryScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                     Text(
-                        text = "工作区",
+                        text = stringResource(R.string.drawer_workspaces),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
@@ -253,7 +255,7 @@ fun LibraryScreen(
                     }
 
                     NavigationDrawerItem(
-                        label = { Text("管理工作区", style = MaterialTheme.typography.bodyLarge) },
+                        label = { Text(stringResource(R.string.drawer_manage_workspaces), style = MaterialTheme.typography.bodyLarge) },
                         icon = {
                             Icon(
                                 Icons.Default.Edit,
@@ -274,7 +276,7 @@ fun LibraryScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                     NavigationDrawerItem(
-                        label = { Text("设置", style = MaterialTheme.typography.bodyLarge) },
+                        label = { Text(stringResource(R.string.drawer_settings), style = MaterialTheme.typography.bodyLarge) },
                         icon = {
                             Icon(
                                 Icons.Default.Settings,
@@ -299,10 +301,13 @@ fun LibraryScreen(
             topBar = {
                 if (inSelectionMode) {
                     TopAppBar(
-                        title = { Text("已选 ${state.selectedFileIds.size} 项") },
+                        title = { Text(stringResource(R.string.selection_count, state.selectedFileIds.size)) },
                         navigationIcon = {
                             IconButton(onClick = onClearSelection) {
-                                Icon(Icons.Default.Close, contentDescription = "取消多选")
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.action_cancel_selection)
+                                )
                             }
                         },
                         actions = {
@@ -313,25 +318,25 @@ fun LibraryScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("打标签")
+                                Text(stringResource(R.string.action_tag))
                             }
                             Box {
                                 IconButton(onClick = { showSelectionMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_more))
                                 }
                                 DropdownMenu(
                                     expanded = showSelectionMenu,
                                     onDismissRequest = { showSelectionMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("全选当前列表") },
+                                        text = { Text(stringResource(R.string.action_select_all_visible)) },
                                         onClick = {
                                             showSelectionMenu = false
                                             onSelectAllVisible()
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("添加到其他工作区") },
+                                        text = { Text(stringResource(R.string.action_add_to_other_workspace)) },
                                         onClick = {
                                             showSelectionMenu = false
                                             addToWorkspaceFileIds = state.selectedFileIds.toList()
@@ -339,7 +344,12 @@ fun LibraryScreen(
                                     )
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("移出当前工作区", color = MaterialTheme.colorScheme.error) },
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.action_remove_from_workspace),
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        },
                                         onClick = {
                                             showSelectionMenu = false
                                             onRemoveFiles(state.selectedFileIds.toList())
@@ -356,19 +366,22 @@ fun LibraryScreen(
                     TopAppBar(
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Default.Menu, contentDescription = "打开侧边栏")
+                                Icon(
+                                    Icons.Default.Menu,
+                                    contentDescription = stringResource(R.string.action_open_drawer)
+                                )
                             }
                         },
                         title = {
                             Text(
-                                text = state.activeWorkspace?.name ?: "TaSaS",
+                                text = state.activeWorkspace?.name ?: stringResource(R.string.app_name),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         actions = {
                             IconButton(onClick = onOpenSearch) {
-                                Icon(Icons.Default.Search, contentDescription = "搜索")
+                                Icon(Icons.Default.Search, contentDescription = stringResource(R.string.action_search))
                             }
                             IconButton(onClick = {
                                 val next = if (state.preferences.viewMode == ViewMode.LIST) {
@@ -384,12 +397,12 @@ fun LibraryScreen(
                                     } else {
                                         Icons.AutoMirrored.Filled.ViewList
                                     },
-                                    contentDescription = "切换视图"
+                                    contentDescription = stringResource(R.string.action_switch_view)
                                 )
                             }
                             Box {
                                 IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
+                                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.action_sort))
                                 }
                                 DropdownMenu(
                                     expanded = showSortMenu,
@@ -399,12 +412,14 @@ fun LibraryScreen(
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    when (order) {
-                                                        SortOrder.NAME_ASC -> "按名称 A→Z"
-                                                        SortOrder.ADDED_DESC -> "按添加时间（新→旧）"
-                                                        SortOrder.MODIFIED_DESC -> "按修改时间（新→旧）"
-                                                        SortOrder.SIZE_DESC -> "按大小（大→小）"
-                                                    }
+                                                    stringResource(
+                                                        when (order) {
+                                                            SortOrder.NAME_ASC -> R.string.sort_name_asc
+                                                            SortOrder.ADDED_DESC -> R.string.sort_added_desc
+                                                            SortOrder.MODIFIED_DESC -> R.string.sort_modified_desc
+                                                            SortOrder.SIZE_DESC -> R.string.sort_size_desc
+                                                        }
+                                                    )
                                                 )
                                             },
                                             onClick = {
@@ -422,7 +437,7 @@ fun LibraryScreen(
             floatingActionButton = {
                 if (!inSelectionMode) {
                     FloatingActionButton(onClick = onOpenImportPicker) {
-                        Icon(Icons.Default.Add, contentDescription = "导入文件")
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_import))
                     }
                 }
             }
@@ -460,19 +475,18 @@ fun LibraryScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "检测到 ${state.missingFileCount} 个文件缺失（已移动或删除）",
+                                    text = stringResource(R.string.missing_files_banner, state.missingFileCount),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
                             }
                             TextButton(onClick = onOpenRecoveryScanPicker) {
-                                Text("扫描找回")
+                                Text(stringResource(R.string.action_scan_recover))
                             }
                         }
                     }
                 }
 
-                // Strictly shows ONLY current workspace tags (zero cross-workspace pollution)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -484,7 +498,7 @@ fun LibraryScreen(
                     FilterChip(
                         selected = state.filter.untaggedOnly,
                         onClick = onToggleUntaggedOnly,
-                        label = { Text("无标签") }
+                        label = { Text(stringResource(R.string.filter_untagged)) }
                     )
 
                     state.workspaceTags.forEach { tag ->
@@ -509,7 +523,6 @@ fun LibraryScreen(
                     }
                 }
 
-                // Separate second row for AND/OR so tag chips never shift horizontally
                 if (state.filter.selectedTagIds.size >= 2) {
                     Row(
                         modifier = Modifier
@@ -523,7 +536,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "匹配逻辑",
+                                text = stringResource(R.string.filter_match_logic),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -543,7 +556,7 @@ fun LibraryScreen(
                             )
                         }
                         TextButton(onClick = onClearFilters) {
-                            Text("清除")
+                            Text(stringResource(R.string.action_clear))
                         }
                     }
                 }
@@ -559,18 +572,20 @@ fun LibraryScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = if (state.totalWorkspaceFileCount == 0) {
-                                    "当前工作区还没有文件\n点击右下角 + 导入文件或文件夹"
-                                } else {
-                                    "没有符合当前筛选条件的文件"
-                                },
+                                text = stringResource(
+                                    if (state.totalWorkspaceFileCount == 0) {
+                                        R.string.library_empty_workspace
+                                    } else {
+                                        R.string.library_empty_filtered
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (state.totalWorkspaceFileCount > 0) {
                                 Spacer(Modifier.height(8.dp))
                                 TextButton(onClick = onClearFilters) {
-                                    Text("清除筛选")
+                                    Text(stringResource(R.string.action_clear_filters))
                                 }
                             }
                         }
@@ -756,6 +771,7 @@ private fun FileListRow(
     onRemove: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val missingLabel = stringResource(R.string.file_missing_suffix)
 
     ListItem(
         colors = if (selected) {
@@ -774,7 +790,7 @@ private fun FileListRow(
                 if (selected) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Selected",
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -796,7 +812,7 @@ private fun FileListRow(
                 Text(
                     text = buildString {
                         append(MimeUtils.formatFileSize(file.sizeBytes))
-                        if (file.isMissing) append(" · 文件缺失")
+                        if (file.isMissing) append(" · $missingLabel")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (file.isMissing) {
@@ -820,13 +836,16 @@ private fun FileListRow(
                             } else {
                                 Icons.AutoMirrored.Filled.Label
                             },
-                            contentDescription = if (tapAction == FileTapAction.EDIT_TAGS) "打开文件" else "设置标签",
+                            contentDescription = stringResource(
+                                if (tapAction == FileTapAction.EDIT_TAGS) R.string.action_open_file
+                                else R.string.action_edit_tags
+                            ),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_more))
                         }
                         FileOverflowMenu(
                             expanded = menuExpanded,
@@ -897,7 +916,7 @@ private fun FileGridCard(
                 if (selected) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Selected",
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -929,7 +948,10 @@ private fun FileGridCard(
                         } else {
                             Icons.AutoMirrored.Filled.Label
                         },
-                        contentDescription = if (tapAction == FileTapAction.EDIT_TAGS) "打开" else "打标签",
+                        contentDescription = stringResource(
+                            if (tapAction == FileTapAction.EDIT_TAGS) R.string.action_open_file
+                            else R.string.action_edit_tags
+                        ),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -941,7 +963,7 @@ private fun FileGridCard(
                     ) {
                         Icon(
                             Icons.Default.MoreVert,
-                            contentDescription = "更多",
+                            contentDescription = stringResource(R.string.action_more),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1020,7 +1042,7 @@ private fun FileOverflowMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
-            text = { Text("设置标签") },
+            text = { Text(stringResource(R.string.action_edit_tags)) },
             onClick = {
                 onDismiss()
                 onEditTags()
@@ -1028,14 +1050,14 @@ private fun FileOverflowMenu(
         )
         if (!isMissing) {
             DropdownMenuItem(
-                text = { Text("选择打开方式") },
+                text = { Text(stringResource(R.string.action_open_with)) },
                 onClick = {
                     onDismiss()
                     onOpenWith()
                 }
             )
             DropdownMenuItem(
-                text = { Text("分享") },
+                text = { Text(stringResource(R.string.action_share)) },
                 onClick = {
                     onDismiss()
                     onShare()
@@ -1043,7 +1065,7 @@ private fun FileOverflowMenu(
             )
         } else {
             DropdownMenuItem(
-                text = { Text("手动重新关联路径") },
+                text = { Text(stringResource(R.string.action_relink_path)) },
                 onClick = {
                     onDismiss()
                     onRelink()
@@ -1051,7 +1073,7 @@ private fun FileOverflowMenu(
             )
         }
         DropdownMenuItem(
-            text = { Text("添加到其他工作区") },
+            text = { Text(stringResource(R.string.action_add_to_other_workspace)) },
             onClick = {
                 onDismiss()
                 onAddToOtherWorkspace()
@@ -1059,7 +1081,12 @@ private fun FileOverflowMenu(
         )
         HorizontalDivider()
         DropdownMenuItem(
-            text = { Text("移出当前工作区", color = MaterialTheme.colorScheme.error) },
+            text = {
+                Text(
+                    stringResource(R.string.action_remove_from_workspace),
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
             onClick = {
                 onDismiss()
                 onRemove()

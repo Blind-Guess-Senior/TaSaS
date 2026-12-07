@@ -44,8 +44,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
 import io.github.blindguesssenior.tasas.data.repository.SearchQueryParser
@@ -79,7 +81,6 @@ fun SearchScreen(
         availableTags.filter { it.id in searchState.selectedTagIds }
     }
 
-    // Keep all unselected tags available for compound search; narrow only when typing `#prefix`
     val candidateTags = remember(availableTags, searchState.selectedTagIds, parsed.activeHashPrefix) {
         val unselected = availableTags.filter { it.id !in searchState.selectedTagIds }
         val hashPrefix = parsed.activeHashPrefix
@@ -96,7 +97,10 @@ fun SearchScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
                     }
                 },
                 title = {
@@ -115,11 +119,13 @@ fun SearchScreen(
                             ) {
                                 if (searchState.query.isEmpty()) {
                                     Text(
-                                        text = if (searchState.searchAllWorkspaces) {
-                                            "搜索全部工作区（#标签 或文件名）"
-                                        } else {
-                                            "搜索文件或 #标签"
-                                        },
+                                        text = stringResource(
+                                            if (searchState.searchAllWorkspaces) {
+                                                R.string.search_hint_all
+                                            } else {
+                                                R.string.search_hint_workspace
+                                            }
+                                        ),
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -135,19 +141,25 @@ fun SearchScreen(
                 actions = {
                     if (searchState.query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "清空")
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = stringResource(R.string.action_clear)
+                            )
                         }
                     }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "搜索选项")
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.action_more)
+                            )
                         }
                         DropdownMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("包含其他工作区") },
+                                text = { Text(stringResource(R.string.search_include_other_workspaces)) },
                                 trailingIcon = if (searchState.searchAllWorkspaces) {
                                     { Icon(Icons.Default.Check, contentDescription = null) }
                                 } else {
@@ -198,7 +210,7 @@ fun SearchScreen(
                             trailingIcon = {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "移除",
+                                    contentDescription = stringResource(R.string.action_clear),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -240,7 +252,7 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "匹配逻辑",
+                            text = stringResource(R.string.filter_match_logic),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -270,7 +282,7 @@ fun SearchScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "未找到匹配的文件",
+                        text = stringResource(R.string.search_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
