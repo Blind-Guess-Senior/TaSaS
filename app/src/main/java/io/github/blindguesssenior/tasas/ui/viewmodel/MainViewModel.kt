@@ -31,8 +31,7 @@ import java.io.File
 data class LibraryFilterState(
     val selectedTagIds: Set<Long> = emptySet(),
     val filterMode: FilterMode = FilterMode.AND,
-    val untaggedOnly: Boolean = false,
-    val query: String = ""
+    val untaggedOnly: Boolean = false
 )
 
 data class SearchState(
@@ -260,10 +259,6 @@ class MainViewModel(
         )
     }
 
-    fun updateSearchQuery(query: String) {
-        _filter.value = _filter.value.copy(query = query)
-    }
-
     fun clearFilters() {
         _filter.value = LibraryFilterState()
     }
@@ -481,10 +476,8 @@ class MainViewModel(
         filter: LibraryFilterState,
         sortOrder: SortOrder
     ): List<FileItem> {
-        val q = filter.query.trim()
         val filtered = files.filter { file ->
-            val matchesQuery = q.isEmpty() || file.displayName.contains(q, ignoreCase = true)
-            val matchesTag = when {
+            when {
                 filter.untaggedOnly -> file.tags.isEmpty()
                 filter.selectedTagIds.isEmpty() -> true
                 filter.filterMode == FilterMode.AND -> {
@@ -496,7 +489,6 @@ class MainViewModel(
                     filter.selectedTagIds.any { it in fileTagIds }
                 }
             }
-            matchesQuery && matchesTag
         }
 
         return when (sortOrder) {

@@ -58,7 +58,7 @@ private object Routes {
     const val IMPORT_PICKER = "picker/import"
     const val RECOVERY_PICKER = "picker/recovery"
     const val RELINK_PICKER = "picker/relink/{fileId}"
-    const val GLOBAL_SEARCH = "search"
+    const val SEARCH = "search"
     const val SETTINGS = "settings"
 
     fun relinkPicker(fileId: Long) = "picker/relink/$fileId"
@@ -128,7 +128,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onOpenRecoveryScanPicker = {
                                     navController.navigate(Routes.RECOVERY_PICKER)
                                 },
-                                onOpenGlobalSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
+                                onOpenSearch = { navController.navigate(Routes.SEARCH) },
                                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                                 onSelectWorkspace = viewModel::selectWorkspace,
                                 onCreateWorkspace = viewModel::createWorkspace,
@@ -137,7 +137,6 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onToggleFilterTag = viewModel::toggleFilterTag,
                                 onToggleFilterMode = viewModel::toggleFilterMode,
                                 onToggleUntaggedOnly = viewModel::toggleUntaggedOnly,
-                                onUpdateQuery = viewModel::updateSearchQuery,
                                 onClearFilters = viewModel::clearFilters,
                                 onToggleFileSelection = viewModel::toggleFileSelection,
                                 onSelectAllVisible = viewModel::selectAllVisibleFiles,
@@ -186,7 +185,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                             )
                         }
 
-                        composable(Routes.GLOBAL_SEARCH) {
+                        composable(Routes.SEARCH) {
                             SearchScreen(
                                 searchState = searchState,
                                 workspaceTags = libraryState.workspaceTags,

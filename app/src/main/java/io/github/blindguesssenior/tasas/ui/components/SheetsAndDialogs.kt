@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
@@ -191,6 +194,7 @@ fun SingleFileTagSheet(
 ) {
     var selectedIds by remember(file.id) { mutableStateOf(file.tags.map { it.id }) }
     var newTagName by remember { mutableStateOf("") }
+    var reorderExpanded by remember(file.id) { mutableStateOf(false) }
 
     val tagLookup = remember(workspaceTags, allGlobalTags, file.tags) {
         (file.tags + workspaceTags + allGlobalTags).associateBy { it.id }
@@ -328,73 +332,89 @@ fun SingleFileTagSheet(
             }
 
             if (selectedTagsOrdered.size >= 2) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "标签顺序",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                selectedTagsOrdered.forEachIndexed { index, tag ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (tag.colorArgb != 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
-                                )
-                            }
-                            Text(
-                                text = tag.name,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Row {
-                            IconButton(
-                                enabled = index > 0,
-                                onClick = {
-                                    val mutable = selectedIds.toMutableList()
-                                    val item = mutable.removeAt(index)
-                                    mutable.add(index - 1, item)
-                                    updateSelection(mutable)
-                                },
-                                modifier = Modifier.size(34.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { reorderExpanded = !reorderExpanded }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "标签顺序",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = if (reorderExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AnimatedVisibility(visible = reorderExpanded) {
+                    Column {
+                        selectedTagsOrdered.forEachIndexed { index, tag ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    Icons.Default.KeyboardArrowUp,
-                                    contentDescription = "上移",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                enabled = index < selectedTagsOrdered.lastIndex,
-                                onClick = {
-                                    val mutable = selectedIds.toMutableList()
-                                    val item = mutable.removeAt(index)
-                                    mutable.add(index + 1, item)
-                                    updateSelection(mutable)
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "下移",
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (tag.colorArgb != 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(tag.colorArgb))
+                                        )
+                                    }
+                                    Text(
+                                        text = tag.name,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                                Row {
+                                    IconButton(
+                                        enabled = index > 0,
+                                        onClick = {
+                                            val mutable = selectedIds.toMutableList()
+                                            val item = mutable.removeAt(index)
+                                            mutable.add(index - 1, item)
+                                            updateSelection(mutable)
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "上移",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        enabled = index < selectedTagsOrdered.lastIndex,
+                                        onClick = {
+                                            val mutable = selectedIds.toMutableList()
+                                            val item = mutable.removeAt(index)
+                                            mutable.add(index + 1, item)
+                                            updateSelection(mutable)
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "下移",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

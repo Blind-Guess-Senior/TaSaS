@@ -108,7 +108,7 @@ fun LibraryScreen(
     onOpenImportPicker: () -> Unit,
     onOpenRelinkPicker: (Long) -> Unit,
     onOpenRecoveryScanPicker: () -> Unit,
-    onOpenGlobalSearch: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectWorkspace: (Long) -> Unit,
     onCreateWorkspace: (String) -> Unit,
@@ -117,7 +117,6 @@ fun LibraryScreen(
     onToggleFilterTag: (Long) -> Unit,
     onToggleFilterMode: () -> Unit,
     onToggleUntaggedOnly: () -> Unit,
-    onUpdateQuery: (String) -> Unit,
     onClearFilters: () -> Unit,
     onToggleFileSelection: (Long) -> Unit,
     onSelectAllVisible: () -> Unit,
@@ -368,7 +367,7 @@ fun LibraryScreen(
                             )
                         },
                         actions = {
-                            IconButton(onClick = onOpenGlobalSearch) {
+                            IconButton(onClick = onOpenSearch) {
                                 Icon(Icons.Default.Search, contentDescription = "搜索")
                             }
                             IconButton(onClick = {
