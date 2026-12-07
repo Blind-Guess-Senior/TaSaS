@@ -74,7 +74,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("设置与数据") },
+                title = { Text("设置") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -91,7 +91,7 @@ fun SettingsScreen(
         ) {
             SectionHeader("外观")
             ListItem(
-                headlineContent = { Text("深浅色主题") },
+                headlineContent = { Text("主题") },
                 supportingContent = {
                     Text(
                         when (preferences.themeMode) {
@@ -105,8 +105,7 @@ fun SettingsScreen(
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ListItem(
-                    headlineContent = { Text("Material You 动态取色") },
-                    supportingContent = { Text("跟随系统壁纸配色") },
+                    headlineContent = { Text("动态取色") },
                     trailingContent = {
                         Switch(
                             checked = preferences.dynamicColor,
@@ -120,20 +119,19 @@ fun SettingsScreen(
             SectionHeader("交互")
 
             ListItem(
-                headlineContent = { Text("单击文件行为") },
+                headlineContent = { Text("单击文件") },
                 supportingContent = {
                     Text(
                         when (preferences.fileTapAction) {
-                            FileTapAction.OPEN_FILE -> "打开文件（右侧按钮改标签）"
-                            FileTapAction.EDIT_TAGS -> "修改标签（右侧按钮打开文件）"
+                            FileTapAction.OPEN_FILE -> "打开文件"
+                            FileTapAction.EDIT_TAGS -> "修改标签"
                         }
                     )
                 },
                 modifier = Modifier.clickable { showTapActionDialog = true }
             )
             ListItem(
-                headlineContent = { Text("每次打开文件时询问应用") },
-                supportingContent = { Text("关闭后直接使用系统默认应用打开") },
+                headlineContent = { Text("总是询问打开方式") },
                 trailingContent = {
                     Switch(
                         checked = preferences.alwaysAskOpenWith,
@@ -143,11 +141,10 @@ fun SettingsScreen(
             )
 
             HorizontalDivider()
-            SectionHeader("数据与维护")
+            SectionHeader("数据")
 
             ListItem(
                 headlineContent = { Text("导出备份") },
-                supportingContent = { Text("将数据导出为本地备份文件") },
                 leadingContent = { Icon(Icons.Default.Backup, contentDescription = null) },
                 modifier = Modifier.clickable {
                     val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -156,7 +153,6 @@ fun SettingsScreen(
             )
             ListItem(
                 headlineContent = { Text("恢复备份") },
-                supportingContent = { Text("从本地备份文件恢复数据") },
                 leadingContent = { Icon(Icons.Default.Restore, contentDescription = null) },
                 modifier = Modifier.clickable {
                     restoreLauncher.launch(arrayOf("*/*"))
@@ -164,7 +160,6 @@ fun SettingsScreen(
             )
             ListItem(
                 headlineContent = { Text("找回缺失文件") },
-                supportingContent = { Text("扫描目录并重新关联已移动或重命名的文件") },
                 leadingContent = { Icon(Icons.Default.FindReplace, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onOpenRecoveryScan)
             )
@@ -173,9 +168,7 @@ fun SettingsScreen(
             SectionHeader("关于")
             ListItem(
                 headlineContent = { Text("TaSaS") },
-                supportingContent = {
-                    Text("版本 ${BuildConfig.VERSION_NAME} · GPL-3.0")
-                }
+                supportingContent = { Text("${BuildConfig.VERSION_NAME} · GPL-3.0") }
             )
         }
     }
@@ -183,7 +176,7 @@ fun SettingsScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
-            title = { Text("选择主题") },
+            title = { Text("主题") },
             text = {
                 Column {
                     ThemeMode.entries.forEach { mode ->
@@ -223,7 +216,7 @@ fun SettingsScreen(
     if (showTapActionDialog) {
         AlertDialog(
             onDismissRequest = { showTapActionDialog = false },
-            title = { Text("单击文件行为") },
+            title = { Text("单击文件") },
             text = {
                 Column {
                     FileTapAction.entries.forEach { action ->
@@ -233,14 +226,6 @@ fun SettingsScreen(
                                     when (action) {
                                         FileTapAction.OPEN_FILE -> "打开文件"
                                         FileTapAction.EDIT_TAGS -> "修改标签"
-                                    }
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    when (action) {
-                                        FileTapAction.OPEN_FILE -> "右侧快捷按钮一键改标签"
-                                        FileTapAction.EDIT_TAGS -> "右侧快捷按钮一键打开文件"
                                     }
                                 )
                             },

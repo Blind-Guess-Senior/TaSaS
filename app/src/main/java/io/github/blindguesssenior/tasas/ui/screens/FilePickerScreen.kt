@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,19 +98,6 @@ fun FilePickerScreen(
         dirs + files
     }
 
-    val selectedCountSummary = remember(selectedPaths) {
-        var dirCount = 0
-        var fileCount = 0
-        selectedPaths.forEach { path ->
-            val f = File(path)
-            if (f.isDirectory) dirCount++ else fileCount++
-        }
-        buildList {
-            if (fileCount > 0) add("$fileCount 个文件")
-            if (dirCount > 0) add("$dirCount 个文件夹")
-        }.joinToString("、")
-    }
-
     val quickDirs = remember(rootStorage) {
         listOf(
             "Download" to File(rootStorage, "Download"),
@@ -123,9 +109,9 @@ fun FilePickerScreen(
     }
 
     val title = when (mode) {
-        PickerMode.IMPORT_FILES -> "导入文件或文件夹"
-        PickerMode.RELINK_SINGLE_FILE -> "选择文件重新关联"
-        PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> "选择要扫描的目录"
+        PickerMode.IMPORT_FILES -> "导入"
+        PickerMode.RELINK_SINGLE_FILE -> "重新关联"
+        PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> "选择目录"
     }
 
     Scaffold(
@@ -155,26 +141,15 @@ fun FilePickerScreen(
             )
         },
         bottomBar = {
-            Surface(tonalElevation = 3.dp) {
-                when (mode) {
-                    PickerMode.IMPORT_FILES -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (selectedPaths.isEmpty()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        onFilesPicked(listOf(currentDir))
-                                        onNavigateBack()
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("导入当前文件夹内全部文件")
-                                }
-                            } else {
+            when (mode) {
+                PickerMode.IMPORT_FILES -> {
+                    if (selectedPaths.isNotEmpty()) {
+                        Surface(tonalElevation = 3.dp) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
                                 Button(
                                     onClick = {
                                         onFilesPicked(selectedPaths.map { File(it) })
@@ -184,13 +159,15 @@ fun FilePickerScreen(
                                 ) {
                                     Icon(Icons.Default.Check, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("导入已选（$selectedCountSummary）")
+                                    Text("导入 (${selectedPaths.size})")
                                 }
                             }
                         }
                     }
+                }
 
-                    PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> {
+                PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> {
+                    Surface(tonalElevation = 3.dp) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -205,13 +182,13 @@ fun FilePickerScreen(
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("扫描此目录找回缺失文件")
+                                Text("扫描此目录")
                             }
                         }
                     }
-
-                    PickerMode.RELINK_SINGLE_FILE -> Unit
                 }
+
+                PickerMode.RELINK_SINGLE_FILE -> Unit
             }
         }
     ) { innerPadding ->
