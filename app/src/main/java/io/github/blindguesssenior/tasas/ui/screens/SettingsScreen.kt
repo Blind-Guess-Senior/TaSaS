@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.BuildConfig
+import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import java.text.SimpleDateFormat
@@ -49,11 +50,14 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
+    onSetFileTapAction: (FileTapAction) -> Unit,
+    onSetAlwaysAskOpenWith: (Boolean) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onRestoreBackup: (Uri) -> Unit,
     onOpenRecoveryScan: () -> Unit
 ) {
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showTapActionDialog by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-sqlite3")
@@ -111,6 +115,32 @@ fun SettingsScreen(
                     }
                 )
             }
+
+            HorizontalDivider()
+            SectionHeader("交互")
+
+            ListItem(
+                headlineContent = { Text("单击文件行为") },
+                supportingContent = {
+                    Text(
+                        when (preferences.fileTapAction) {
+                            FileTapAction.OPEN_FILE -> "打开文件（右侧按钮改标签）"
+                            FileTapAction.EDIT_TAGS -> "修改标签（右侧按钮打开文件）"
+                        }
+                    )
+                },
+                modifier = Modifier.clickable { showTapActionDialog = true }
+            )
+            ListItem(
+                headlineContent = { Text("每次打开文件时询问应用") },
+                supportingContent = { Text("关闭后直接使用系统默认应用打开") },
+                trailingContent = {
+                    Switch(
+                        checked = preferences.alwaysAskOpenWith,
+                        onCheckedChange = onSetAlwaysAskOpenWith
+                    )
+                }
+            )
 
             HorizontalDivider()
             SectionHeader("数据与维护")
@@ -186,6 +216,53 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showThemeDialog = false }) { Text("关闭") }
+            }
+        )
+    }
+
+    if (showTapActionDialog) {
+        AlertDialog(
+            onDismissRequest = { showTapActionDialog = false },
+            title = { Text("单击文件行为") },
+            text = {
+                Column {
+                    FileTapAction.entries.forEach { action ->
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    when (action) {
+                                        FileTapAction.OPEN_FILE -> "打开文件"
+                                        FileTapAction.EDIT_TAGS -> "修改标签"
+                                    }
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    when (action) {
+                                        FileTapAction.OPEN_FILE -> "右侧快捷按钮一键改标签"
+                                        FileTapAction.EDIT_TAGS -> "右侧快捷按钮一键打开文件"
+                                    }
+                                )
+                            },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = preferences.fileTapAction == action,
+                                    onClick = {
+                                        onSetFileTapAction(action)
+                                        showTapActionDialog = false
+                                    }
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                onSetFileTapAction(action)
+                                showTapActionDialog = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTapActionDialog = false }) { Text("关闭") }
             }
         )
     }

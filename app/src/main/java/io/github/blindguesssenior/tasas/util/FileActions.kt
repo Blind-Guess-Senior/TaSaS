@@ -51,7 +51,12 @@ object FileActions {
         )
     }
 
-    fun openWithDefaultApp(context: Context, filePath: String, mimeType: String): Boolean {
+    fun openWithDefaultApp(
+        context: Context,
+        filePath: String,
+        mimeType: String,
+        alwaysAsk: Boolean = false
+    ): Boolean {
         val file = File(filePath)
         if (!file.exists()) return false
         return runCatching {
@@ -65,7 +70,11 @@ object FileActions {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(intent, file.name))
+            if (alwaysAsk) {
+                context.startActivity(Intent.createChooser(intent, file.name))
+            } else {
+                context.startActivity(intent)
+            }
             true
         }.getOrDefault(false)
     }

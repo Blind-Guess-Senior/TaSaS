@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
@@ -213,6 +216,16 @@ fun SingleFileTagSheet(
             )
             Spacer(Modifier.height(12.dp))
 
+            val submitNewTag = {
+                val name = newTagName.trim()
+                if (name.isNotEmpty()) {
+                    onCreateOrAttachTag(name, null) { tagId ->
+                        selectedIds = selectedIds + tagId
+                    }
+                    newTagName = ""
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -223,17 +236,13 @@ fun SingleFileTagSheet(
                     onValueChange = { newTagName = it },
                     label = { Text("输入标签名") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitNewTag() }),
                     modifier = Modifier.weight(1f)
                 )
                 Button(
                     enabled = newTagName.trim().isNotEmpty(),
-                    onClick = {
-                        val name = newTagName.trim()
-                        onCreateOrAttachTag(name, null) { tagId ->
-                            selectedIds = selectedIds + tagId
-                        }
-                        newTagName = ""
-                    }
+                    onClick = submitNewTag
                 ) {
                     Text("添加")
                 }
@@ -331,6 +340,16 @@ fun BatchTagSheet(
             Text("批量标签操作（已选 $selectedCount 个文件）", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
 
+            val submitBatchTag = {
+                val name = newTagName.trim()
+                if (name.isNotEmpty()) {
+                    onCreateOrAttachTag(name, null) { tagId ->
+                        onBatchAddTag(tagId)
+                    }
+                    newTagName = ""
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -341,17 +360,13 @@ fun BatchTagSheet(
                     onValueChange = { newTagName = it },
                     label = { Text("输入标签名") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitBatchTag() }),
                     modifier = Modifier.weight(1f)
                 )
                 Button(
                     enabled = newTagName.trim().isNotEmpty(),
-                    onClick = {
-                        val name = newTagName.trim()
-                        onCreateOrAttachTag(name, null) { tagId ->
-                            onBatchAddTag(tagId)
-                        }
-                        newTagName = ""
-                    }
+                    onClick = submitBatchTag
                 ) {
                     Text("添加")
                 }

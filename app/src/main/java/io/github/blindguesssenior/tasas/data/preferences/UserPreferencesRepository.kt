@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
@@ -25,6 +26,8 @@ class UserPreferencesRepository(private val context: Context) {
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val FILE_TAP_ACTION = stringPreferencesKey("file_tap_action")
+        val ALWAYS_ASK_OPEN_WITH = booleanPreferencesKey("always_ask_open_with")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -39,7 +42,11 @@ class UserPreferencesRepository(private val context: Context) {
             themeMode = prefs[Keys.THEME_MODE]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            fileTapAction = prefs[Keys.FILE_TAP_ACTION]
+                ?.let { runCatching { FileTapAction.valueOf(it) }.getOrNull() }
+                ?: FileTapAction.OPEN_FILE,
+            alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: false
         )
     }
 
@@ -61,5 +68,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setFileTapAction(action: FileTapAction) {
+        context.dataStore.edit { it[Keys.FILE_TAP_ACTION] = action.name }
+    }
+
+    suspend fun setAlwaysAskOpenWith(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALWAYS_ASK_OPEN_WITH] = enabled }
     }
 }

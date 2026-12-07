@@ -27,21 +27,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
@@ -87,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.blindguesssenior.tasas.data.repository.FileItem
+import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagItem
@@ -141,11 +140,14 @@ fun LibraryScreen(
     var showWorkspaceSheet by remember { mutableStateOf(false) }
     var showTagManagerSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showSelectionMenu by remember { mutableStateOf(false) }
     var taggingFile by remember { mutableStateOf<FileItem?>(null) }
     var showBatchTagSheet by remember { mutableStateOf(false) }
     var addToWorkspaceFileIds by remember { mutableStateOf<Collection<Long>?>(null) }
 
     val inSelectionMode = state.selectedFileIds.isNotEmpty()
+    val tapAction = state.preferences.fileTapAction
+    val alwaysAskOpen = state.preferences.alwaysAskOpenWith
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -305,17 +307,46 @@ fun LibraryScreen(
                             }
                         },
                         actions = {
-                            IconButton(onClick = onSelectAllVisible) {
-                                Icon(Icons.Default.SelectAll, contentDescription = "全选")
+                            TextButton(onClick = { showBatchTagSheet = true }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Label,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("打标签")
                             }
-                            IconButton(onClick = { showBatchTagSheet = true }) {
-                                Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "批量打标签")
-                            }
-                            IconButton(onClick = { addToWorkspaceFileIds = state.selectedFileIds.toList() }) {
-                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "加入其他工作区")
-                            }
-                            IconButton(onClick = { onRemoveFiles(state.selectedFileIds.toList()) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "移出当前工作区")
+                            Box {
+                                IconButton(onClick = { showSelectionMenu = true }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                                }
+                                DropdownMenu(
+                                    expanded = showSelectionMenu,
+                                    onDismissRequest = { showSelectionMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("全选当前列表") },
+                                        onClick = {
+                                            showSelectionMenu = false
+                                            onSelectAllVisible()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("添加到其他工作区") },
+                                        onClick = {
+                                            showSelectionMenu = false
+                                            addToWorkspaceFileIds = state.selectedFileIds.toList()
+                                        }
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("移出当前工作区", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            showSelectionMenu = false
+                                            onRemoveFiles(state.selectedFileIds.toList())
+                                        }
+                                    )
+                                }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -522,17 +553,37 @@ fun LibraryScreen(
                                 file = file,
                                 selected = file.id in state.selectedFileIds,
                                 inSelectionMode = inSelectionMode,
+                                tapAction = tapAction,
                                 onClick = {
-                                    if (inSelectionMode) {
-                                        onToggleFileSelection(file.id)
-                                    } else if (!file.isMissing) {
-                                        FileActions.openWithDefaultApp(context, file.filePath, file.mimeType)
+                                    when {
+                                        inSelectionMode -> onToggleFileSelection(file.id)
+                                        tapAction == FileTapAction.EDIT_TAGS -> taggingFile = file
+                                        !file.isMissing -> FileActions.openWithDefaultApp(
+                                            context, file.filePath, file.mimeType, alwaysAskOpen
+                                        )
+                                        else -> onOpenRelinkPicker(file.id)
+                                    }
+                                },
+                                onQuickSecondaryAction = {
+                                    if (tapAction == FileTapAction.EDIT_TAGS) {
+                                        if (!file.isMissing) {
+                                            FileActions.openWithDefaultApp(
+                                                context, file.filePath, file.mimeType, alwaysAskOpen
+                                            )
+                                        } else {
+                                            onOpenRelinkPicker(file.id)
+                                        }
                                     } else {
-                                        onOpenRelinkPicker(file.id)
+                                        taggingFile = file
                                     }
                                 },
                                 onLongClick = { onToggleFileSelection(file.id) },
                                 onEditTags = { taggingFile = file },
+                                onOpenWith = {
+                                    FileActions.openWithDefaultApp(
+                                        context, file.filePath, file.mimeType, alwaysAsk = true
+                                    )
+                                },
                                 onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(file.id) },
                                 onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
                                 onRelink = { onOpenRelinkPicker(file.id) },
@@ -557,17 +608,37 @@ fun LibraryScreen(
                             FileGridCard(
                                 file = file,
                                 selected = file.id in state.selectedFileIds,
+                                tapAction = tapAction,
                                 onClick = {
-                                    if (inSelectionMode) {
-                                        onToggleFileSelection(file.id)
-                                    } else if (!file.isMissing) {
-                                        FileActions.openWithDefaultApp(context, file.filePath, file.mimeType)
+                                    when {
+                                        inSelectionMode -> onToggleFileSelection(file.id)
+                                        tapAction == FileTapAction.EDIT_TAGS -> taggingFile = file
+                                        !file.isMissing -> FileActions.openWithDefaultApp(
+                                            context, file.filePath, file.mimeType, alwaysAskOpen
+                                        )
+                                        else -> onOpenRelinkPicker(file.id)
+                                    }
+                                },
+                                onQuickSecondaryAction = {
+                                    if (tapAction == FileTapAction.EDIT_TAGS) {
+                                        if (!file.isMissing) {
+                                            FileActions.openWithDefaultApp(
+                                                context, file.filePath, file.mimeType, alwaysAskOpen
+                                            )
+                                        } else {
+                                            onOpenRelinkPicker(file.id)
+                                        }
                                     } else {
-                                        onOpenRelinkPicker(file.id)
+                                        taggingFile = file
                                     }
                                 },
                                 onLongClick = { onToggleFileSelection(file.id) },
                                 onEditTags = { taggingFile = file },
+                                onOpenWith = {
+                                    FileActions.openWithDefaultApp(
+                                        context, file.filePath, file.mimeType, alwaysAsk = true
+                                    )
+                                },
                                 onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(file.id) },
                                 onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
                                 onRelink = { onOpenRelinkPicker(file.id) },
@@ -641,9 +712,12 @@ private fun FileListRow(
     file: FileItem,
     selected: Boolean,
     inSelectionMode: Boolean,
+    tapAction: FileTapAction,
     onClick: () -> Unit,
+    onQuickSecondaryAction: () -> Unit,
     onLongClick: () -> Unit,
     onEditTags: () -> Unit,
+    onOpenWith: () -> Unit,
     onAddToOtherWorkspace: () -> Unit,
     onShare: () -> Unit,
     onRelink: () -> Unit,
@@ -706,20 +780,34 @@ private fun FileListRow(
         },
         trailingContent = if (!inSelectionMode) {
             {
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onQuickSecondaryAction) {
+                        Icon(
+                            imageVector = if (tapAction == FileTapAction.EDIT_TAGS) {
+                                Icons.AutoMirrored.Filled.OpenInNew
+                            } else {
+                                Icons.AutoMirrored.Filled.Label
+                            },
+                            contentDescription = if (tapAction == FileTapAction.EDIT_TAGS) "打开文件" else "设置标签",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    FileOverflowMenu(
-                        expanded = menuExpanded,
-                        isMissing = file.isMissing,
-                        onDismiss = { menuExpanded = false },
-                        onEditTags = onEditTags,
-                        onAddToOtherWorkspace = onAddToOtherWorkspace,
-                        onShare = onShare,
-                        onRelink = onRelink,
-                        onRemove = onRemove
-                    )
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                        }
+                        FileOverflowMenu(
+                            expanded = menuExpanded,
+                            isMissing = file.isMissing,
+                            onDismiss = { menuExpanded = false },
+                            onEditTags = onEditTags,
+                            onOpenWith = onOpenWith,
+                            onAddToOtherWorkspace = onAddToOtherWorkspace,
+                            onShare = onShare,
+                            onRelink = onRelink,
+                            onRemove = onRemove
+                        )
+                    }
                 }
             }
         } else {
@@ -737,9 +825,12 @@ private fun FileListRow(
 private fun FileGridCard(
     file: FileItem,
     selected: Boolean,
+    tapAction: FileTapAction,
     onClick: () -> Unit,
+    onQuickSecondaryAction: () -> Unit,
     onLongClick: () -> Unit,
     onEditTags: () -> Unit,
+    onOpenWith: () -> Unit,
     onAddToOtherWorkspace: () -> Unit,
     onShare: () -> Unit,
     onRelink: () -> Unit,
@@ -796,6 +887,21 @@ private fun FileGridCard(
                     color = if (file.isMissing) MaterialTheme.colorScheme.error else Color.Unspecified,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onQuickSecondaryAction,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = if (tapAction == FileTapAction.EDIT_TAGS) {
+                            Icons.AutoMirrored.Filled.OpenInNew
+                        } else {
+                            Icons.AutoMirrored.Filled.Label
+                        },
+                        contentDescription = if (tapAction == FileTapAction.EDIT_TAGS) "打开" else "打标签",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
@@ -812,6 +918,7 @@ private fun FileGridCard(
                         isMissing = file.isMissing,
                         onDismiss = { menuExpanded = false },
                         onEditTags = onEditTags,
+                        onOpenWith = onOpenWith,
                         onAddToOtherWorkspace = onAddToOtherWorkspace,
                         onShare = onShare,
                         onRelink = onRelink,
@@ -864,6 +971,7 @@ private fun FileOverflowMenu(
     isMissing: Boolean,
     onDismiss: () -> Unit,
     onEditTags: () -> Unit,
+    onOpenWith: () -> Unit,
     onAddToOtherWorkspace: () -> Unit,
     onShare: () -> Unit,
     onRelink: () -> Unit,
@@ -877,14 +985,14 @@ private fun FileOverflowMenu(
                 onEditTags()
             }
         )
-        DropdownMenuItem(
-            text = { Text("添加到其他工作区") },
-            onClick = {
-                onDismiss()
-                onAddToOtherWorkspace()
-            }
-        )
         if (!isMissing) {
+            DropdownMenuItem(
+                text = { Text("选择打开方式") },
+                onClick = {
+                    onDismiss()
+                    onOpenWith()
+                }
+            )
             DropdownMenuItem(
                 text = { Text("分享") },
                 onClick = {
@@ -901,6 +1009,13 @@ private fun FileOverflowMenu(
                 }
             )
         }
+        DropdownMenuItem(
+            text = { Text("添加到其他工作区") },
+            onClick = {
+                onDismiss()
+                onAddToOtherWorkspace()
+            }
+        )
         HorizontalDivider()
         DropdownMenuItem(
             text = { Text("移出当前工作区", color = MaterialTheme.colorScheme.error) },

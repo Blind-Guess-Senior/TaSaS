@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.data.repository.FileItem
+import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
@@ -323,6 +324,14 @@ class MainViewModel(
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { prefsRepo.setDynamicColor(enabled) }
+    }
+
+    fun setFileTapAction(action: FileTapAction) {
+        viewModelScope.launch { prefsRepo.setFileTapAction(action) }
+    }
+
+    fun setAlwaysAskOpenWith(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setAlwaysAskOpenWith(enabled) }
     }
 
     // --- Files & Tags ---

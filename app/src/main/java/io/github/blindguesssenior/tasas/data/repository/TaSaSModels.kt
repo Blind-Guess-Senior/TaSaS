@@ -13,6 +13,8 @@ enum class SortOrder {
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class FileTapAction { OPEN_FILE, EDIT_TAGS }
+
 data class WorkspaceItem(
     val id: Long,
     val name: String,
@@ -51,7 +53,9 @@ data class UserPreferences(
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOrder: SortOrder = SortOrder.ADDED_DESC,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true
+    val dynamicColor: Boolean = true,
+    val fileTapAction: FileTapAction = FileTapAction.OPEN_FILE,
+    val alwaysAskOpenWith: Boolean = false
 )
 
 object TagColorPalette {

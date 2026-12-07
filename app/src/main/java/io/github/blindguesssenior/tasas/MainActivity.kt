@@ -208,6 +208,8 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onNavigateBack = { navController.popBackStack() },
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetDynamicColor = viewModel::setDynamicColor,
+                                onSetFileTapAction = viewModel::setFileTapAction,
+                                onSetAlwaysAskOpenWith = viewModel::setAlwaysAskOpenWith,
                                 onExportBackup = viewModel::exportDatabaseBackup,
                                 onRestoreBackup = viewModel::restoreDatabaseBackup,
                                 onOpenRecoveryScan = {
