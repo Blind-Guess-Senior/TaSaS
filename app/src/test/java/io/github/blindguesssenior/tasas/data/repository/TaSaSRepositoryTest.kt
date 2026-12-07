@@ -80,8 +80,8 @@ class TaSaSRepositoryTest {
         val todoTag = repo.createOrAttachTagToWorkspace(wsA, "TODO").getOrThrow()
         val refTag = repo.createOrAttachTagToWorkspace(wsB, "Reference").getOrThrow()
 
-        repo.setFileTagsInWorkspace(wsA, fileInA.id, setOf(todoTag))
-        repo.setFileTagsInWorkspace(wsB, fileInB.id, setOf(refTag))
+        repo.setFileTagsInWorkspace(wsA, fileInA.id, listOf(todoTag))
+        repo.setFileTagsInWorkspace(wsB, fileInB.id, listOf(refTag))
 
         val updatedA = repo.observeWorkspaceFiles(wsA).first().single()
         val updatedB = repo.observeWorkspaceFiles(wsB).first().single()
@@ -108,8 +108,8 @@ class TaSaSRepositoryTest {
         val t1 = repo.createOrAttachTagToWorkspace(ws, "Alpha").getOrThrow()
         val t2 = repo.createOrAttachTagToWorkspace(ws, "Beta").getOrThrow()
 
-        repo.setFileTagsInWorkspace(ws, filesByName["a.txt"]!!.id, setOf(t1, t2))
-        repo.setFileTagsInWorkspace(ws, filesByName["b.txt"]!!.id, setOf(t1))
+        repo.setFileTagsInWorkspace(ws, filesByName["a.txt"]!!.id, listOf(t1, t2))
+        repo.setFileTagsInWorkspace(ws, filesByName["b.txt"]!!.id, listOf(t1))
 
         val andIds = db.fileDao().getFileIdsMatchingAllTags(ws, listOf(t1, t2), 2)
         val orIds = db.fileDao().getFileIdsMatchingAnyTag(ws, listOf(t1, t2))
@@ -131,7 +131,7 @@ class TaSaSRepositoryTest {
         repo.importFiles(ws, listOf(original))
         val tagId = repo.createOrAttachTagToWorkspace(ws, "Favorite").getOrThrow()
         val imported = repo.observeWorkspaceFiles(ws).first().single()
-        repo.setFileTagsInWorkspace(ws, imported.id, setOf(tagId))
+        repo.setFileTagsInWorkspace(ws, imported.id, listOf(tagId))
 
         // Move & rename externally
         val newDir = File(scanRoot, "archive").apply { mkdirs() }
@@ -167,5 +167,29 @@ class TaSaSRepositoryTest {
 
         val names = repo.observeWorkspaceFiles(ws).first().map { it.displayName }.toSet()
         assertEquals(setOf("top.pdf", "dune.epub"), names)
+    }
+
+    @Test
+    fun customPerFileTagOrderIsPersisted() = runTest {
+        val ws = repo.createWorkspace("OrderTest").getOrThrow()
+        val f = tempFolder.newFile("doc.md").apply { writeText("content") }
+        repo.importFiles(ws, listOf(f))
+        val fileId = repo.observeWorkspaceFiles(ws).first().single().id
+
+        val tA = repo.createOrAttachTagToWorkspace(ws, "Alpha").getOrThrow()
+        val tB = repo.createOrAttachTagToWorkspace(ws, "Beta").getOrThrow()
+        val tC = repo.createOrAttachTagToWorkspace(ws, "Gamma").getOrThrow()
+
+        repo.setFileTagsInWorkspace(ws, fileId, listOf(tC, tA, tB))
+        assertEquals(
+            listOf("Gamma", "Alpha", "Beta"),
+            repo.observeWorkspaceFiles(ws).first().single().tags.map { it.name }
+        )
+
+        repo.setFileTagsInWorkspace(ws, fileId, listOf(tB, tC, tA))
+        assertEquals(
+            listOf("Beta", "Gamma", "Alpha"),
+            repo.observeWorkspaceFiles(ws).first().single().tags.map { it.name }
+        )
     }
 }

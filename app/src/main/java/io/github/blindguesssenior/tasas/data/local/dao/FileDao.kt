@@ -83,7 +83,7 @@ interface FileDao {
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         WHERE wft.workspace_id = :workspaceId
-        ORDER BY t.name COLLATE NOCASE ASC
+        ORDER BY wft.sort_order ASC, wft.tagged_at ASC, t.name COLLATE NOCASE ASC
         """
     )
     fun observeWorkspaceFileTags(workspaceId: Long): Flow<List<FileTagRow>>
@@ -105,10 +105,19 @@ interface FileDao {
         SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
-        ORDER BY t.name COLLATE NOCASE ASC
+        ORDER BY wft.sort_order ASC, wft.tagged_at ASC, t.name COLLATE NOCASE ASC
         """
     )
     fun observeAllFileTags(): Flow<List<FileTagRow>>
+
+    @Query(
+        """
+        SELECT MAX(sort_order)
+        FROM workspace_file_tags
+        WHERE workspace_id = :workspaceId AND file_id = :fileId
+        """
+    )
+    suspend fun getMaxTagSortOrder(workspaceId: Long, fileId: Long): Int?
 
     @Query(
         """

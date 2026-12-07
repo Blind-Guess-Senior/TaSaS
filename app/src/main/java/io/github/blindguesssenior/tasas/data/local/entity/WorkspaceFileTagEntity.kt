@@ -43,5 +43,7 @@ data class WorkspaceFileTagEntity(
     @ColumnInfo(name = "tag_id")
     val tagId: Long,
     @ColumnInfo(name = "tagged_at")
-    val taggedAt: Long = System.currentTimeMillis()
+    val taggedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "sort_order", defaultValue = "0")
+    val sortOrder: Int = 0
 )

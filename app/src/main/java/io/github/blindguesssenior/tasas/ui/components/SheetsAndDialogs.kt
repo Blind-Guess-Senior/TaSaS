@@ -22,11 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -184,10 +187,18 @@ fun SingleFileTagSheet(
     allGlobalTags: List<TagItem>,
     onDismiss: () -> Unit,
     onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
-    onSaveTags: (Set<Long>) -> Unit
+    onSaveTags: (List<Long>) -> Unit
 ) {
-    var selectedIds by remember(file.id) { mutableStateOf(file.tags.map { it.id }.toSet()) }
+    var selectedIds by remember(file.id) { mutableStateOf(file.tags.map { it.id }) }
     var newTagName by remember { mutableStateOf("") }
+
+    val tagLookup = remember(workspaceTags, allGlobalTags, file.tags) {
+        (file.tags + workspaceTags + allGlobalTags).associateBy { it.id }
+    }
+
+    val selectedTagsOrdered = remember(selectedIds, tagLookup) {
+        selectedIds.mapNotNull { tagLookup[it] }
+    }
 
     // Suggest existing global tags only when user is actively typing, so unrelated tags
     // never pollute the workspace view.
@@ -203,14 +214,21 @@ fun SingleFileTagSheet(
         }
     }
 
+    fun updateSelection(next: List<Long>) {
+        val deduped = next.distinct()
+        selectedIds = deduped
+        onSaveTags(deduped)
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Text(
-                text = "为「${file.displayName}」设置标签",
+                text = file.displayName,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1
             )
@@ -220,9 +238,7 @@ fun SingleFileTagSheet(
                 val name = newTagName.trim()
                 if (name.isNotEmpty()) {
                     onCreateOrAttachTag(name, null) { tagId ->
-                        val next = selectedIds + tagId
-                        selectedIds = next
-                        onSaveTags(next)
+                        updateSelection(selectedIds + tagId)
                     }
                     newTagName = ""
                 }
@@ -262,9 +278,7 @@ fun SingleFileTagSheet(
                         AssistChip(
                             onClick = {
                                 onCreateOrAttachTag(tag.name, tag.colorArgb) { tagId ->
-                                    val next = selectedIds + tagId
-                                    selectedIds = next
-                                    onSaveTags(next)
+                                    updateSelection(selectedIds + tagId)
                                 }
                                 newTagName = ""
                             },
@@ -278,7 +292,7 @@ fun SingleFileTagSheet(
 
             if (workspaceTags.isEmpty()) {
                 Text(
-                    text = "当前工作区暂无标签，请在上方输入创建。",
+                    text = "当前工作区暂无标签",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -293,8 +307,7 @@ fun SingleFileTagSheet(
                             selected = checked,
                             onClick = {
                                 val next = if (checked) selectedIds - tag.id else selectedIds + tag.id
-                                selectedIds = next
-                                onSaveTags(next)
+                                updateSelection(next)
                             },
                             label = { Text(tag.name) },
                             leadingIcon = if (tag.colorArgb != 0) {
@@ -310,6 +323,80 @@ fun SingleFileTagSheet(
                                 null
                             }
                         )
+                    }
+                }
+            }
+
+            if (selectedTagsOrdered.size >= 2) {
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "标签顺序",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                selectedTagsOrdered.forEachIndexed { index, tag ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (tag.colorArgb != 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(tag.colorArgb))
+                                )
+                            }
+                            Text(
+                                text = tag.name,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        Row {
+                            IconButton(
+                                enabled = index > 0,
+                                onClick = {
+                                    val mutable = selectedIds.toMutableList()
+                                    val item = mutable.removeAt(index)
+                                    mutable.add(index - 1, item)
+                                    updateSelection(mutable)
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowUp,
+                                    contentDescription = "上移",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                enabled = index < selectedTagsOrdered.lastIndex,
+                                onClick = {
+                                    val mutable = selectedIds.toMutableList()
+                                    val item = mutable.removeAt(index)
+                                    mutable.add(index + 1, item)
+                                    updateSelection(mutable)
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "下移",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

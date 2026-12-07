@@ -286,17 +286,18 @@ class TaSaSRepository(
     suspend fun setFileTagsInWorkspace(
         workspaceId: Long,
         fileId: Long,
-        tagIds: Set<Long>
+        orderedTagIds: List<Long>
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
             fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
-            for (tagId in tagIds) {
+            orderedTagIds.distinct().forEachIndexed { index, tagId ->
                 tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
                 fileDao.insertWorkspaceFileTag(
                     WorkspaceFileTagEntity(
                         workspaceId = workspaceId,
                         fileId = fileId,
-                        tagId = tagId
+                        tagId = tagId,
+                        sortOrder = index
                     )
                 )
             }
@@ -308,11 +309,13 @@ class TaSaSRepository(
             db.withTransaction {
                 tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
                 for (fileId in fileIds) {
+                    val nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
                     fileDao.insertWorkspaceFileTag(
                         WorkspaceFileTagEntity(
                             workspaceId = workspaceId,
                             fileId = fileId,
-                            tagId = tagId
+                            tagId = tagId,
+                            sortOrder = nextOrder
                         )
                     )
                 }

@@ -393,10 +393,10 @@ class MainViewModel(
         }
     }
 
-    fun setFileTags(fileId: Long, tagIds: Set<Long>) {
+    fun setFileTags(fileId: Long, orderedTagIds: List<Long>) {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
-            repo.setFileTagsInWorkspace(wsId, fileId, tagIds)
+            repo.setFileTagsInWorkspace(wsId, fileId, orderedTagIds)
         }
     }
 

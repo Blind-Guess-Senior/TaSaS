@@ -129,7 +129,7 @@ fun LibraryScreen(
     onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
     onUpdateTag: (Long, String, Int) -> Unit,
     onRemoveTagFromWorkspace: (Long) -> Unit,
-    onSetFileTags: (Long, Set<Long>) -> Unit,
+    onSetFileTags: (Long, List<Long>) -> Unit,
     onBatchAddTag: (Collection<Long>, Long) -> Unit,
     onBatchRemoveTag: (Collection<Long>, Long) -> Unit
 ) {
