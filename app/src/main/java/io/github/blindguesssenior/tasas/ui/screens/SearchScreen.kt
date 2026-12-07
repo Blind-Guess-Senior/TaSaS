@@ -178,28 +178,22 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (selectedTags.size >= 2) {
-                        FilterChip(
-                            selected = true,
-                            onClick = onToggleMode,
-                            label = {
-                                Text(if (searchState.filterMode == FilterMode.AND) "AND" else "OR")
-                            }
-                        )
-                    }
-
                     selectedTags.forEach { tag ->
                         FilterChip(
                             selected = true,
                             onClick = { onToggleTag(tag.id) },
                             label = { Text(tag.name) },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
-                                )
+                            leadingIcon = if (tag.colorArgb != 0) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(tag.colorArgb))
+                                    )
+                                }
+                            } else {
+                                null
                             },
                             trailingIcon = {
                                 Icon(
@@ -221,14 +215,48 @@ fun SearchScreen(
                                 }
                             },
                             label = { Text("#${tag.name}") },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
-                                )
+                            leadingIcon = if (tag.colorArgb != 0) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(tag.colorArgb))
+                                    )
+                                }
+                            } else {
+                                null
                             }
+                        )
+                    }
+                }
+
+                if (selectedTags.size >= 2) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "匹配逻辑",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FilterChip(
+                            selected = searchState.filterMode == FilterMode.AND,
+                            onClick = {
+                                if (searchState.filterMode != FilterMode.AND) onToggleMode()
+                            },
+                            label = { Text("AND") }
+                        )
+                        FilterChip(
+                            selected = searchState.filterMode == FilterMode.OR,
+                            onClick = {
+                                if (searchState.filterMode != FilterMode.OR) onToggleMode()
+                            },
+                            label = { Text("OR") }
                         )
                     }
                 }

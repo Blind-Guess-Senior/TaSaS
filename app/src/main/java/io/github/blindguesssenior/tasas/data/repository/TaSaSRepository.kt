@@ -107,7 +107,7 @@ class TaSaSRepository(
                 val tagId = existing?.id ?: tagDao.insertTag(
                     TagEntity(
                         name = trimmed,
-                        colorArgb = colorArgb ?: TagColorPalette.defaultColorFor(trimmed)
+                        colorArgb = colorArgb ?: TagColorPalette.NO_COLOR
                     )
                 )
                 tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))

@@ -59,6 +59,8 @@ data class UserPreferences(
 )
 
 object TagColorPalette {
+    const val NO_COLOR: Int = 0
+
     val colors: List<Int> = listOf(
         0xFF2E7D32.toInt(), // Forest Green
         0xFF1565C0.toInt(), // Ocean Blue
@@ -73,9 +75,4 @@ object TagColorPalette {
         0xFF283593.toInt(), // Indigo
         0xFFF9A825.toInt()  // Gold
     )
-
-    fun defaultColorFor(seed: String): Int {
-        val index = (seed.lowercase().hashCode() and Int.MAX_VALUE) % colors.size
-        return colors[index]
-    }
 }

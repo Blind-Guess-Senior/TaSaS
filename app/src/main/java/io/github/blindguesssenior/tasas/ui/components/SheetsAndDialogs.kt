@@ -220,7 +220,9 @@ fun SingleFileTagSheet(
                 val name = newTagName.trim()
                 if (name.isNotEmpty()) {
                     onCreateOrAttachTag(name, null) { tagId ->
-                        selectedIds = selectedIds + tagId
+                        val next = selectedIds + tagId
+                        selectedIds = next
+                        onSaveTags(next)
                     }
                     newTagName = ""
                 }
@@ -260,11 +262,13 @@ fun SingleFileTagSheet(
                         AssistChip(
                             onClick = {
                                 onCreateOrAttachTag(tag.name, tag.colorArgb) { tagId ->
-                                    selectedIds = selectedIds + tagId
+                                    val next = selectedIds + tagId
+                                    selectedIds = next
+                                    onSaveTags(next)
                                 }
                                 newTagName = ""
                             },
-                            label = { Text("复用全局: ${tag.name}") }
+                            label = { Text(tag.name) }
                         )
                     }
                 }
@@ -288,33 +292,29 @@ fun SingleFileTagSheet(
                         FilterChip(
                             selected = checked,
                             onClick = {
-                                selectedIds = if (checked) selectedIds - tag.id else selectedIds + tag.id
+                                val next = if (checked) selectedIds - tag.id else selectedIds + tag.id
+                                selectedIds = next
+                                onSaveTags(next)
                             },
                             label = { Text(tag.name) },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
-                                )
+                            leadingIcon = if (tag.colorArgb != 0) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(tag.colorArgb))
+                                    )
+                                }
+                            } else {
+                                null
                             }
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = {
-                    onSaveTags(selectedIds)
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("保存标签")
-            }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -379,13 +379,17 @@ fun BatchTagSheet(
                 items(workspaceTags, key = { it.id }) { tag ->
                     ListItem(
                         headlineContent = { Text(tag.name) },
-                        leadingContent = {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(tag.colorArgb))
-                            )
+                        leadingContent = if (tag.colorArgb != 0) {
+                            {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(tag.colorArgb))
+                                )
+                            }
+                        } else {
+                            null
                         },
                         trailingContent = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,13 +455,17 @@ fun TagManagerSheet(
                         ListItem(
                             headlineContent = { Text(tag.name) },
                             supportingContent = { Text("${tag.fileCount} 个文件") },
-                            leadingContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
-                                )
+                            leadingContent = if (tag.colorArgb != 0) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(tag.colorArgb))
+                                    )
+                                }
+                            } else {
+                                null
                             },
                             trailingContent = {
                                 Row {
@@ -481,7 +489,7 @@ fun TagManagerSheet(
         TagEditDialog(
             title = "新建标签",
             initialName = "",
-            initialColor = TagColorPalette.colors.first(),
+            initialColor = TagColorPalette.NO_COLOR,
             onDismiss = { showCreate = false },
             onConfirm = { name, color ->
                 onCreateTag(name, color)
@@ -492,7 +500,7 @@ fun TagManagerSheet(
 
     editingTag?.let { tag ->
         TagEditDialog(
-            title = "编辑标签（全局同步名称与颜色）",
+            title = "编辑标签",
             initialName = tag.name,
             initialColor = tag.colorArgb,
             onDismiss = { editingTag = null },
@@ -599,8 +607,15 @@ private fun TagEditDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val noColorSelected = selectedColor == TagColorPalette.NO_COLOR
+                    FilterChip(
+                        selected = noColorSelected,
+                        onClick = { selectedColor = TagColorPalette.NO_COLOR },
+                        label = { Text("无颜色") }
+                    )
                     TagColorPalette.colors.forEach { argb ->
                         val isSelected = argb == selectedColor
                         Box(

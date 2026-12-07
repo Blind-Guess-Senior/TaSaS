@@ -482,16 +482,6 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.filter.selectedTagIds.size >= 2) {
-                        FilterChip(
-                            selected = true,
-                            onClick = onToggleFilterMode,
-                            label = {
-                                Text(if (state.filter.filterMode == FilterMode.AND) "模式: AND" else "模式: OR")
-                            }
-                        )
-                    }
-
                     FilterChip(
                         selected = state.filter.untaggedOnly,
                         onClick = onToggleUntaggedOnly,
@@ -504,15 +494,58 @@ fun LibraryScreen(
                             selected = selected,
                             onClick = { onToggleFilterTag(tag.id) },
                             label = { Text("${tag.name} (${tag.fileCount})") },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
-                                )
+                            leadingIcon = if (tag.colorArgb != 0) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(tag.colorArgb))
+                                    )
+                                }
+                            } else {
+                                null
                             }
                         )
+                    }
+                }
+
+                // Separate second row for AND/OR so tag chips never shift horizontally
+                if (state.filter.selectedTagIds.size >= 2) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "匹配逻辑",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FilterChip(
+                                selected = state.filter.filterMode == FilterMode.AND,
+                                onClick = {
+                                    if (state.filter.filterMode != FilterMode.AND) onToggleFilterMode()
+                                },
+                                label = { Text("AND") }
+                            )
+                            FilterChip(
+                                selected = state.filter.filterMode == FilterMode.OR,
+                                onClick = {
+                                    if (state.filter.filterMode != FilterMode.OR) onToggleFilterMode()
+                                },
+                                label = { Text("OR") }
+                            )
+                        }
+                        TextButton(onClick = onClearFilters) {
+                            Text("清除")
+                        }
                     }
                 }
 
@@ -941,20 +974,29 @@ fun TagPillsRow(tags: List<TagItem>) {
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         tags.forEach { tag ->
+            val hasColor = tag.colorArgb != 0
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(tag.colorArgb).copy(alpha = 0.16f))
+                    .background(
+                        if (hasColor) {
+                            Color(tag.colorArgb).copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        }
+                    )
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(tag.colorArgb))
-                )
+                if (hasColor) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(tag.colorArgb))
+                    )
+                }
                 Text(
                     text = tag.name,
                     style = MaterialTheme.typography.labelSmall,
