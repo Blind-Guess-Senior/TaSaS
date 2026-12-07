@@ -1,0 +1,152 @@
+package io.github.blindguesssenior.tasas.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TaSaSRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var db: TaSaSDatabase
+    private lateinit var repo: TaSaSRepository
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, TaSaSDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repo = TaSaSRepository(dbProvider = { db })
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun workspaceTagsAreIsolatedWhileSharingGlobalTagIdentity() = runTest {
+        val wsA = repo.createWorkspace("Work").getOrThrow()
+        val wsB = repo.createWorkspace("Study").getOrThrow()
+
+        val workOnlyId = repo.createOrAttachTagToWorkspace(wsA, "Q4").getOrThrow()
+        val todoInA = repo.createOrAttachTagToWorkspace(wsA, "TODO").getOrThrow()
+        val todoInB = repo.createOrAttachTagToWorkspace(wsB, "todo").getOrThrow()
+
+        // Same global Tag ID across workspaces (case-insensitive)
+        assertEquals(todoInA, todoInB)
+
+        // Strict per-workspace visibility (no tag pollution)
+        val tagsA = repo.observeWorkspaceTags(wsA).first().map { it.id }.toSet()
+        val tagsB = repo.observeWorkspaceTags(wsB).first().map { it.id }.toSet()
+
+        assertEquals(setOf(workOnlyId, todoInA), tagsA)
+        assertEquals(setOf(todoInB), tagsB)
+        assertFalse(workOnlyId in tagsB)
+    }
+
+    @Test
+    fun sameFileInMultipleWorkspacesHasIndependentTagsAndGlobalSearchFindsBoth() = runTest {
+        val wsA = repo.createWorkspace("Work").getOrThrow()
+        val wsB = repo.createWorkspace("Study").getOrThrow()
+
+        val sharedFile = tempFolder.newFile("paper.pdf").apply { writeText("pdf content") }
+        repo.importFiles(wsA, listOf(sharedFile))
+        repo.importFiles(wsB, listOf(sharedFile))
+
+        val fileInA = repo.observeWorkspaceFiles(wsA).first().single()
+        val fileInB = repo.observeWorkspaceFiles(wsB).first().single()
+        assertEquals(fileInA.id, fileInB.id)
+
+        val todoTag = repo.createOrAttachTagToWorkspace(wsA, "TODO").getOrThrow()
+        val refTag = repo.createOrAttachTagToWorkspace(wsB, "Reference").getOrThrow()
+
+        repo.setFileTagsInWorkspace(wsA, fileInA.id, setOf(todoTag))
+        repo.setFileTagsInWorkspace(wsB, fileInB.id, setOf(refTag))
+
+        val updatedA = repo.observeWorkspaceFiles(wsA).first().single()
+        val updatedB = repo.observeWorkspaceFiles(wsB).first().single()
+        assertEquals(listOf("TODO"), updatedA.tags.map { it.name })
+        assertEquals(listOf("Reference"), updatedB.tags.map { it.name })
+
+        // Cross-workspace search sees both workspace entries
+        val allHits = repo.observeAllWorkspaceFiles().first()
+        assertEquals(2, allHits.size)
+        val todoHits = allHits.filter { hit -> hit.file.tags.any { it.id == todoTag } }
+        assertEquals(1, todoHits.size)
+        assertEquals("Work", todoHits.single().workspaceName)
+    }
+
+    @Test
+    fun sqlAndOrUntaggedQueriesWorkCorrectly() = runTest {
+        val ws = repo.createWorkspace("Main").getOrThrow()
+        val f1 = tempFolder.newFile("a.txt").apply { writeText("1") }
+        val f2 = tempFolder.newFile("b.txt").apply { writeText("2") }
+        val f3 = tempFolder.newFile("c.txt").apply { writeText("3") }
+        repo.importFiles(ws, listOf(f1, f2, f3))
+
+        val filesByName = repo.observeWorkspaceFiles(ws).first().associateBy { it.displayName }
+        val t1 = repo.createOrAttachTagToWorkspace(ws, "Alpha").getOrThrow()
+        val t2 = repo.createOrAttachTagToWorkspace(ws, "Beta").getOrThrow()
+
+        repo.setFileTagsInWorkspace(ws, filesByName["a.txt"]!!.id, setOf(t1, t2))
+        repo.setFileTagsInWorkspace(ws, filesByName["b.txt"]!!.id, setOf(t1))
+
+        val andIds = db.fileDao().getFileIdsMatchingAllTags(ws, listOf(t1, t2), 2)
+        val orIds = db.fileDao().getFileIdsMatchingAnyTag(ws, listOf(t1, t2))
+        val untaggedIds = db.fileDao().getUntaggedFileIds(ws)
+
+        assertEquals(listOf(filesByName["a.txt"]!!.id), andIds)
+        assertEquals(setOf(filesByName["a.txt"]!!.id, filesByName["b.txt"]!!.id), orIds.toSet())
+        assertEquals(listOf(filesByName["c.txt"]!!.id), untaggedIds)
+    }
+
+    @Test
+    fun missingFileIsRecoveredAutomaticallyByFingerprint() = runTest {
+        val ws = repo.createWorkspace("Media").getOrThrow()
+        val scanRoot = tempFolder.newFolder("storage")
+        val original = File(scanRoot, "photo.jpg").apply {
+            writeBytes(ByteArray(4096) { (it * 7).toByte() })
+        }
+
+        repo.importFiles(ws, listOf(original))
+        val tagId = repo.createOrAttachTagToWorkspace(ws, "Favorite").getOrThrow()
+        val imported = repo.observeWorkspaceFiles(ws).first().single()
+        repo.setFileTagsInWorkspace(ws, imported.id, setOf(tagId))
+
+        // Move & rename externally
+        val newDir = File(scanRoot, "archive").apply { mkdirs() }
+        val relocated = File(newDir, "photo_2026.jpg")
+        assertTrue(original.renameTo(relocated))
+
+        assertTrue(repo.observeWorkspaceFiles(ws).first().single().isMissing)
+
+        val recovered = repo.recoverMissingFilesInDirectory(scanRoot)
+        assertEquals(1, recovered)
+
+        val after = repo.observeWorkspaceFiles(ws).first().single()
+        assertFalse(after.isMissing)
+        assertEquals("photo_2026.jpg", after.displayName)
+        assertEquals(relocated.canonicalPath, after.filePath)
+        assertEquals(listOf("Favorite"), after.tags.map { it.name })
+    }
+}
