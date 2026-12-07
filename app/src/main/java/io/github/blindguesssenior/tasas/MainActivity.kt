@@ -189,16 +189,15 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         composable(Routes.GLOBAL_SEARCH) {
                             SearchScreen(
                                 searchState = searchState,
-                                activeWorkspaceName = libraryState.activeWorkspace?.name.orEmpty(),
                                 workspaceTags = libraryState.workspaceTags,
                                 allGlobalTags = libraryState.allGlobalTags,
                                 hits = searchHits,
+                                alwaysAskOpenWith = preferences.alwaysAskOpenWith,
                                 onNavigateBack = { navController.popBackStack() },
                                 onQueryChange = viewModel::updateSearchScreenQuery,
                                 onToggleTag = viewModel::toggleSearchScreenTag,
                                 onToggleMode = viewModel::toggleSearchScreenMode,
-                                onToggleAllWorkspaces = viewModel::toggleSearchAllWorkspaces,
-                                onJumpToWorkspace = viewModel::selectWorkspace
+                                onToggleAllWorkspaces = viewModel::toggleSearchAllWorkspaces
                             )
                         }
 

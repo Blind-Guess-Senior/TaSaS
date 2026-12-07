@@ -9,6 +9,7 @@ import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
+import io.github.blindguesssenior.tasas.data.repository.SearchQueryParser
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
@@ -148,11 +149,9 @@ class MainViewModel(
         } else {
             allHits.filter { it.workspaceId == activeWs.id }
         }
-        val q = search.query.trim()
+        val parsed = SearchQueryParser.parse(search.query)
         scopedHits.filter { hit ->
-            val matchesQuery = q.isEmpty() ||
-                hit.file.tags.any { it.name.contains(q, ignoreCase = true) } ||
-                hit.file.displayName.contains(q, ignoreCase = true)
+            val matchesQuery = SearchQueryParser.matches(hit.file, parsed)
             val fileTagIds = hit.file.tags.map { it.id }.toSet()
             val matchesTags = if (search.selectedTagIds.isEmpty()) {
                 true
