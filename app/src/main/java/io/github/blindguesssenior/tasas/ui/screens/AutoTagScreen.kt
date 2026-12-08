@@ -52,9 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.automation.AutoTagEngine
+import io.github.blindguesssenior.tasas.data.automation.GuiMatchField
 import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
-
-private val GUI_FIELDS = listOf("EXT", "NAME", "NAME_REGEX", "PATH", "PATH_REGEX", "MIME", "SIZE_GT")
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,9 +178,12 @@ private fun AutoTagRuleCard(
     onDelete: () -> Unit
 ) {
     val summary = if (rule.isScript) {
-        rule.scriptBody.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }.orEmpty()
+        rule.scriptBody.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("//") }
+            .orEmpty()
     } else {
-        "${rule.matchField.lowercase()}: ${rule.matchPattern} → ${rule.tagNames}"
+        "${rule.matchField.lowercase(Locale.ROOT)}: ${rule.matchPattern} → ${rule.tagNames}"
     }
 
     ElevatedCard(
@@ -247,12 +250,28 @@ private fun AutoTagRuleDialog(
     var tagNames by remember(initial) { mutableStateOf(initial.tagNames) }
     var scriptBody by remember(initial) { mutableStateOf(initial.scriptBody) }
 
-    val isRegexField = matchField == "NAME_REGEX" || matchField == "PATH_REGEX"
-    val regexError = remember(isScript, isRegexField, matchPattern) {
-        if (!isScript && isRegexField && matchPattern.isNotBlank()) {
-            AutoTagEngine.validateRegex(matchPattern)
-        } else {
+    val selectedField = GuiMatchField.fromCode(matchField)
+    val isRegexField = selectedField == GuiMatchField.NAME_REGEX || selectedField == GuiMatchField.PATH_REGEX
+    val invalidSizeMsg = stringResource(R.string.auto_tag_invalid_size)
+    val patternError = remember(isScript, selectedField, matchPattern, invalidSizeMsg) {
+        if (isScript || matchPattern.isBlank()) {
             null
+        } else {
+            val trimmed = matchPattern.trim()
+            when (selectedField) {
+                GuiMatchField.NAME_REGEX, GuiMatchField.PATH_REGEX -> AutoTagEngine.validateRegex(trimmed)
+                GuiMatchField.NAME -> if (trimmed.length >= 2 && trimmed.startsWith("/") && trimmed.endsWith("/")) {
+                    AutoTagEngine.validateRegex(trimmed.substring(1, trimmed.length - 1))
+                } else {
+                    null
+                }
+                GuiMatchField.SIZE_GT -> if (AutoTagEngine.parseSizeBytes(trimmed, defaultToMb = true) == null) {
+                    invalidSizeMsg
+                } else {
+                    null
+                }
+                else -> null
+            }
         }
     }
     val scriptError = remember(isScript, scriptBody) {
@@ -261,7 +280,7 @@ private fun AutoTagRuleDialog(
     val canSave = name.trim().isNotEmpty() && if (isScript) {
         scriptBody.isNotBlank() && scriptError == null
     } else {
-        matchPattern.trim().isNotEmpty() && tagNames.trim().isNotEmpty() && regexError == null
+        matchPattern.trim().isNotEmpty() && tagNames.trim().isNotEmpty() && patternError == null
     }
 
     AlertDialog(
@@ -311,10 +330,10 @@ private fun AutoTagRuleDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        GUI_FIELDS.forEach { field ->
+                        GuiMatchField.entries.forEach { field ->
                             FilterChip(
-                                selected = matchField == field,
-                                onClick = { matchField = field },
+                                selected = selectedField == field,
+                                onClick = { matchField = field.code },
                                 label = { Text(stringResource(fieldLabelRes(field))) }
                             )
                         }
@@ -324,9 +343,9 @@ private fun AutoTagRuleDialog(
                         value = matchPattern,
                         onValueChange = { matchPattern = it },
                         label = { Text(stringResource(R.string.auto_tag_pattern)) },
-                        placeholder = { Text(fieldPlaceholder(matchField)) },
-                        isError = regexError != null,
-                        supportingText = regexError?.let { err -> { Text(err) } },
+                        placeholder = { Text(fieldPlaceholder(selectedField)) },
+                        isError = patternError != null,
+                        supportingText = patternError?.let { err -> { Text(err) } },
                         textStyle = if (isRegexField) {
                             TextStyle(fontFamily = FontFamily.Monospace)
                         } else {
@@ -386,24 +405,22 @@ private fun AutoTagRuleDialog(
     )
 }
 
-private fun fieldLabelRes(field: String): Int = when (field) {
-    "EXT" -> R.string.auto_tag_field_ext
-    "NAME" -> R.string.auto_tag_field_name
-    "NAME_REGEX" -> R.string.auto_tag_field_name_regex
-    "PATH" -> R.string.auto_tag_field_path
-    "PATH_REGEX" -> R.string.auto_tag_field_path_regex
-    "MIME" -> R.string.auto_tag_field_mime
-    "SIZE_GT" -> R.string.auto_tag_field_size_gt
-    else -> R.string.auto_tag_field_ext
+private fun fieldLabelRes(field: GuiMatchField): Int = when (field) {
+    GuiMatchField.EXT -> R.string.auto_tag_field_ext
+    GuiMatchField.NAME -> R.string.auto_tag_field_name
+    GuiMatchField.NAME_REGEX -> R.string.auto_tag_field_name_regex
+    GuiMatchField.PATH -> R.string.auto_tag_field_path
+    GuiMatchField.PATH_REGEX -> R.string.auto_tag_field_path_regex
+    GuiMatchField.MIME -> R.string.auto_tag_field_mime
+    GuiMatchField.SIZE_GT -> R.string.auto_tag_field_size_gt
 }
 
-private fun fieldPlaceholder(field: String): String = when (field) {
-    "EXT" -> "jpg, png"
-    "NAME" -> "Screenshot"
-    "NAME_REGEX" -> "^\\[([^\\]]+)\\]"
-    "PATH" -> "/DCIM/Camera"
-    "PATH_REGEX" -> "/202[0-9]/"
-    "MIME" -> "video/"
-    "SIZE_GT" -> "50"
-    else -> ""
+private fun fieldPlaceholder(field: GuiMatchField): String = when (field) {
+    GuiMatchField.EXT -> "jpg, png"
+    GuiMatchField.NAME -> "Screenshot"
+    GuiMatchField.NAME_REGEX -> "^\\[([^\\]]+)\\]"
+    GuiMatchField.PATH -> "/DCIM/Camera"
+    GuiMatchField.PATH_REGEX -> "/202[0-9]/"
+    GuiMatchField.MIME -> "video/"
+    GuiMatchField.SIZE_GT -> "50"
 }

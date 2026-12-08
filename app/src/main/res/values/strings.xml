@@ -170,6 +170,7 @@
     <string name="auto_tag_tags">Tags (comma separated)</string>
     <string name="auto_tag_script">Script</string>
     <string name="auto_tag_script_placeholder">ext in [jpg, png] -> #Image</string>
+    <string name="auto_tag_invalid_size">Invalid size (e.g. 50 or 500KB)</string>
 
     <!-- Keep Android Open -->
     <string name="keep_android_open_title">Keep Android Open</string>

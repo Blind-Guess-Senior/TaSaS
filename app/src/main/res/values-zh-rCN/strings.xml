@@ -170,6 +170,7 @@
     <string name="auto_tag_tags">标签（逗号分隔）</string>
     <string name="auto_tag_script">脚本内容</string>
     <string name="auto_tag_script_placeholder">ext in [jpg, png] -> #图片</string>
+    <string name="auto_tag_invalid_size">体积格式无效（如 50 或 500KB）</string>
 
     <!-- Keep Android Open -->
     <string name="keep_android_open_title">Keep Android Open</string>
