@@ -1,7 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.components
 
 import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,9 +37,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.util.MimeUtils
-import kotlinx.coroutines.Dispatchers
+import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 @Composable
 fun VideoFramePickerDialog(
@@ -58,45 +56,25 @@ fun VideoFramePickerDialog(
     var isLoading by remember(filePath) { mutableStateOf(true) }
 
     LaunchedEffect(filePath) {
-        durationMs = withContext(Dispatchers.IO) {
-            runCatching {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(filePath)
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull() ?: 0L
-                } finally {
-                    retriever.release()
-                }
-            }.getOrDefault(0L)
-        }
-        if (durationMs > 0L && positionMs > durationMs) {
-            positionMs = durationMs
+        val loadedDuration = VideoFrameLoader.getDurationMs(filePath)
+        durationMs = loadedDuration
+        if (initialTimestampMs == null && loadedDuration >= 2_000L) {
+            positionMs = 1_000L
+        } else if (loadedDuration > 0L && positionMs > loadedDuration) {
+            positionMs = loadedDuration
         }
     }
 
     LaunchedEffect(filePath, positionMs) {
         delay(80)
         isLoading = true
-        val bmp = withContext(Dispatchers.IO) {
-            runCatching {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(filePath)
-                    retriever.getScaledFrameAtTime(
-                        positionMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST,
-                        640,
-                        360
-                    ) ?: retriever.getFrameAtTime(
-                        positionMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST
-                    )
-                } finally {
-                    retriever.release()
-                }
-            }.getOrNull()
-        }
+        val bmp = VideoFrameLoader.loadFrame(
+            filePath = filePath,
+            timestampMs = positionMs,
+            maxWidth = 640,
+            maxHeight = 360,
+            useCache = false
+        )
         if (bmp != null) {
             previewBitmap = bmp
         }

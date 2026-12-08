@@ -3,7 +3,6 @@ package io.github.blindguesssenior.tasas.ui.components
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
-import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -35,14 +34,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.video.videoFrameMillis
-import coil3.video.videoFrameOption
 import io.github.blindguesssenior.tasas.util.MimeUtils
+import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -92,7 +88,6 @@ fun FileThumbnail(
     modifier: Modifier = Modifier,
     videoFrameTimestampMs: Long? = null
 ) {
-    val context = LocalContext.current
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
@@ -110,51 +105,61 @@ fun FileThumbnail(
                 )
             }
 
-            MimeUtils.isImage(mimeType) || MimeUtils.isVideo(mimeType) -> {
-                val request = remember(filePath, videoFrameTimestampMs) {
-                    ImageRequest.Builder(context)
-                        .data(File(filePath))
-                        .apply {
-                            if (MimeUtils.isVideo(mimeType) && videoFrameTimestampMs != null) {
-                                videoFrameMillis(videoFrameTimestampMs)
-                                videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
-                            }
-                        }
-                        .build()
-                }
+            MimeUtils.isImage(mimeType) -> {
                 AsyncImage(
-                    model = request,
+                    model = File(filePath),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (MimeUtils.isVideo(mimeType)) {
-                    Box(
+            }
+
+            MimeUtils.isVideo(mimeType) -> {
+                var videoBitmap by remember(filePath, videoFrameTimestampMs) {
+                    mutableStateOf(VideoFrameLoader.getCached(filePath, videoFrameTimestampMs))
+                }
+                LaunchedEffect(filePath, videoFrameTimestampMs) {
+                    if (videoBitmap == null) {
+                        videoBitmap = VideoFrameLoader.loadFrame(
+                            filePath = filePath,
+                            timestampMs = videoFrameTimestampMs
+                        )
+                    }
+                }
+                val bmp = videoBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (bmp != null) 0.18f else 0f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayCircleOutline,
+                        contentDescription = "Video",
+                        tint = if (bmp != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                if (videoFrameTimestampMs != null) {
+                    Text(
+                        text = MimeUtils.formatTimestamp(videoFrameTimestampMs),
+                        color = Color.White,
+                        fontSize = 9.sp,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayCircleOutline,
-                            contentDescription = "Video",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    if (videoFrameTimestampMs != null) {
-                        Text(
-                            text = MimeUtils.formatTimestamp(videoFrameTimestampMs),
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(3.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
                 }
             }
 
