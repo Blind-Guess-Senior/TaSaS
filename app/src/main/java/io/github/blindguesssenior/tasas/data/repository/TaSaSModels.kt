@@ -15,6 +15,16 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 enum class FileTapAction { OPEN_FILE, EDIT_TAGS }
 
+enum class TagDisplayMode { NAME, COLOR_SORT, COLOR_GROUP }
+
+data class ColorGroupItem(
+    val id: Long,
+    val name: String,
+    val colorArgb: Int,
+    val dynamicSlot: Int,
+    val sortOrder: Int
+)
+
 data class WorkspaceItem(
     val id: Long,
     val name: String,
@@ -27,7 +37,8 @@ data class TagItem(
     val name: String,
     val colorArgb: Int,
     val fileCount: Int = 0,
-    val timestampMs: Long? = null
+    val timestampMs: Long? = null,
+    val colorGroupId: Long? = null
 )
 
 data class FileItem(
@@ -57,7 +68,9 @@ data class UserPreferences(
     val dynamicColor: Boolean = true,
     val fileTapAction: FileTapAction = FileTapAction.OPEN_FILE,
     val alwaysAskOpenWith: Boolean = false,
-    val keepAndroidOpenDismissed: Boolean = false
+    val keepAndroidOpenDismissed: Boolean = false,
+    val tagDisplayMode: TagDisplayMode = TagDisplayMode.NAME,
+    val wallpaperTagColors: Boolean = false
 )
 
 object TagColorPalette {

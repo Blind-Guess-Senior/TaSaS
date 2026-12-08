@@ -14,6 +14,8 @@ data class TagWithCount(
     val name: String,
     @ColumnInfo(name = "color_argb")
     val colorArgb: Int,
+    @ColumnInfo(name = "color_group_id")
+    val colorGroupId: Long?,
     @ColumnInfo(name = "file_count")
     val fileCount: Int
 )
@@ -27,7 +29,7 @@ interface TagDao {
      */
     @Query(
         """
-        SELECT t.id, t.name, t.color_argb, COUNT(wft.file_id) AS file_count
+        SELECT t.id, t.name, t.color_argb, t.color_group_id, COUNT(wft.file_id) AS file_count
         FROM workspace_tags wt
         INNER JOIN tags t ON t.id = wt.tag_id
         LEFT JOIN workspace_file_tags wft
@@ -45,7 +47,7 @@ interface TagDao {
      */
     @Query(
         """
-        SELECT t.id, t.name, t.color_argb, COUNT(wft.file_id) AS file_count
+        SELECT t.id, t.name, t.color_argb, t.color_group_id, COUNT(wft.file_id) AS file_count
         FROM tags t
         LEFT JOIN workspace_file_tags wft ON wft.tag_id = t.id
         GROUP BY t.id
@@ -66,8 +68,8 @@ interface TagDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertWorkspaceTag(workspaceTag: WorkspaceTagEntity)
 
-    @Query("UPDATE tags SET name = :name, color_argb = :colorArgb WHERE id = :id")
-    suspend fun updateTag(id: Long, name: String, colorArgb: Int)
+    @Query("UPDATE tags SET name = :name, color_argb = :colorArgb, color_group_id = :colorGroupId WHERE id = :id")
+    suspend fun updateTag(id: Long, name: String, colorArgb: Int, colorGroupId: Long?)
 
     @Query("DELETE FROM workspace_tags WHERE workspace_id = :workspaceId AND tag_id = :tagId")
     suspend fun deleteWorkspaceTag(workspaceId: Long, tagId: Long)

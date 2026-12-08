@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import io.github.blindguesssenior.tasas.data.fingerprint.FileFingerprint
 import io.github.blindguesssenior.tasas.data.fingerprint.FingerprintTarget
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import io.github.blindguesssenior.tasas.data.local.entity.ColorGroupEntity
 import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
@@ -25,6 +26,7 @@ class TaSaSRepository(
     private val workspaceDao get() = db.workspaceDao()
     private val tagDao get() = db.tagDao()
     private val fileDao get() = db.fileDao()
+    private val colorGroupDao get() = db.colorGroupDao()
 
     // --- Workspaces ---
 
@@ -77,16 +79,68 @@ class TaSaSRepository(
         }
     }
 
+    // --- Color Groups ---
+
+    fun observeColorGroups(): Flow<List<ColorGroupItem>> =
+        colorGroupDao.observeAll().map { list ->
+            list.map {
+                ColorGroupItem(
+                    id = it.id,
+                    name = it.name,
+                    colorArgb = it.colorArgb,
+                    dynamicSlot = it.dynamicSlot,
+                    sortOrder = it.sortOrder
+                )
+            }
+        }
+
+    suspend fun createColorGroup(
+        name: String,
+        colorArgb: Int,
+        dynamicSlot: Int
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "Group name cannot be empty" }
+            val order = colorGroupDao.count()
+            colorGroupDao.insert(
+                ColorGroupEntity(
+                    name = trimmed,
+                    colorArgb = colorArgb,
+                    dynamicSlot = dynamicSlot,
+                    sortOrder = order
+                )
+            )
+        }
+    }
+
+    suspend fun updateColorGroup(
+        id: Long,
+        name: String,
+        colorArgb: Int,
+        dynamicSlot: Int
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = name.trim()
+            require(trimmed.isNotEmpty()) { "Group name cannot be empty" }
+            colorGroupDao.update(id, trimmed, colorArgb, dynamicSlot)
+        }
+    }
+
+    suspend fun deleteColorGroup(id: Long) = withContext(Dispatchers.IO) {
+        colorGroupDao.deleteById(id)
+    }
+
     // --- Tags (Global vocabulary + strict per-workspace visibility) ---
 
     fun observeWorkspaceTags(workspaceId: Long): Flow<List<TagItem>> =
         tagDao.observeWorkspaceTagsWithCount(workspaceId).map { list ->
-            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount) }
+            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount, colorGroupId = it.colorGroupId) }
         }
 
     fun observeAllTags(): Flow<List<TagItem>> =
         tagDao.observeAllTagsWithCount().map { list ->
-            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount) }
+            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount, colorGroupId = it.colorGroupId) }
         }
 
     /**
@@ -97,7 +151,8 @@ class TaSaSRepository(
     suspend fun createOrAttachTagToWorkspace(
         workspaceId: Long,
         name: String,
-        colorArgb: Int? = null
+        colorArgb: Int? = null,
+        colorGroupId: Long? = null
     ): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = name.trim()
@@ -107,7 +162,8 @@ class TaSaSRepository(
                 val tagId = existing?.id ?: tagDao.insertTag(
                     TagEntity(
                         name = trimmed,
-                        colorArgb = colorArgb ?: TagColorPalette.NO_COLOR
+                        colorArgb = colorArgb ?: TagColorPalette.NO_COLOR,
+                        colorGroupId = colorGroupId
                     )
                 )
                 tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
@@ -116,12 +172,17 @@ class TaSaSRepository(
         }
     }
 
-    suspend fun updateTag(tagId: Long, newName: String, colorArgb: Int): Result<Unit> =
+    suspend fun updateTag(
+        tagId: Long,
+        newName: String,
+        colorArgb: Int,
+        colorGroupId: Long? = null
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val trimmed = newName.trim()
                 require(trimmed.isNotEmpty()) { "标签名称不能为空" }
-                tagDao.updateTag(tagId, trimmed, colorArgb)
+                tagDao.updateTag(tagId, trimmed, colorArgb, colorGroupId)
             }
         }
 
@@ -143,7 +204,15 @@ class TaSaSRepository(
         ) { files, tagRows ->
             val tagsByFile = tagRows.groupBy(
                 keySelector = { it.fileId },
-                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb, timestampMs = it.timestampMs) }
+                valueTransform = {
+                    TagItem(
+                        id = it.tagId,
+                        name = it.tagName,
+                        colorArgb = it.colorArgb,
+                        timestampMs = it.timestampMs,
+                        colorGroupId = it.colorGroupId
+                    )
+                }
             )
             files.map { row ->
                 FileItem(
@@ -168,7 +237,15 @@ class TaSaSRepository(
         ) { rows, tagRows ->
             val tagsByWorkspaceFile = tagRows.groupBy(
                 keySelector = { it.workspaceId to it.fileId },
-                valueTransform = { TagItem(it.tagId, it.tagName, it.colorArgb, timestampMs = it.timestampMs) }
+                valueTransform = {
+                    TagItem(
+                        id = it.tagId,
+                        name = it.tagName,
+                        colorArgb = it.colorArgb,
+                        timestampMs = it.timestampMs,
+                        colorGroupId = it.colorGroupId
+                    )
+                }
             )
             rows.map { row ->
                 GlobalSearchHit(

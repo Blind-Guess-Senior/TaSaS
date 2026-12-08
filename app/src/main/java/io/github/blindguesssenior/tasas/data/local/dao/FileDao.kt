@@ -39,6 +39,8 @@ data class FileTagRow(
     val tagName: String,
     @ColumnInfo(name = "color_argb")
     val colorArgb: Int,
+    @ColumnInfo(name = "color_group_id")
+    val colorGroupId: Long?,
     @ColumnInfo(name = "timestamp_ms")
     val timestampMs: Long?
 )
@@ -81,7 +83,8 @@ interface FileDao {
 
     @Query(
         """
-        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb, wft.timestamp_ms
+        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name,
+               t.color_argb, t.color_group_id, wft.timestamp_ms
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         WHERE wft.workspace_id = :workspaceId
@@ -104,7 +107,8 @@ interface FileDao {
 
     @Query(
         """
-        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name, t.color_argb, wft.timestamp_ms
+        SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name,
+               t.color_argb, t.color_group_id, wft.timestamp_ms
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         ORDER BY wft.sort_order ASC, wft.tagged_at ASC, t.name COLLATE NOCASE ASC

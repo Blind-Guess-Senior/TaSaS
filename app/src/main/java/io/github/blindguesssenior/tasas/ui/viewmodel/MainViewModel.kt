@@ -6,17 +6,20 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
 import io.github.blindguesssenior.tasas.data.repository.SearchQueryParser
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
+import io.github.blindguesssenior.tasas.data.repository.TagDisplayMode
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,6 +41,7 @@ data class LibraryFilterState(
 data class SearchState(
     val query: String = "",
     val selectedTagIds: Set<Long> = emptySet(),
+    val selectedColorKeys: Set<String> = emptySet(),
     val filterMode: FilterMode = FilterMode.AND,
     val searchAllWorkspaces: Boolean = false
 )
@@ -47,6 +51,7 @@ data class LibraryUiState(
     val activeWorkspace: WorkspaceItem? = null,
     val workspaceTags: List<TagItem> = emptyList(),
     val allGlobalTags: List<TagItem> = emptyList(),
+    val colorGroups: List<ColorGroupItem> = emptyList(),
     val files: List<FileItem> = emptyList(),
     val totalWorkspaceFileCount: Int = 0,
     val missingFileCount: Int = 0,
@@ -89,6 +94,10 @@ class MainViewModel(
         repo.observeAllTags()
     }
 
+    private val colorGroupsFlow = container.dbGeneration.flatMapLatest {
+        repo.observeColorGroups()
+    }
+
     private val activeWorkspaceFlow = combine(workspacesFlow, preferences) { list, prefs ->
         list.firstOrNull { it.id == prefs.activeWorkspaceId } ?: list.firstOrNull()
     }
@@ -111,6 +120,8 @@ class MainViewModel(
         workspaceFilesFlow
     ) { workspaces, activeWs, wsTags, allTags, files ->
         BaseData(workspaces, activeWs, wsTags, allTags, files)
+    }.combine(colorGroupsFlow) { base, groups ->
+        base.copy(colorGroups = groups)
     }
 
     val libraryState: StateFlow<LibraryUiState> = combine(
@@ -123,11 +134,19 @@ class MainViewModel(
         val filtered = applyFilterAndSort(base.files, filter, prefs.sortOrder)
         val visibleIds = filtered.mapTo(HashSet(filtered.size)) { it.id }
         val activeSelection = selectedIds.filterTo(HashSet()) { it in visibleIds }
+        val groupsById = base.colorGroups.associateBy { it.id }
+        val sortedWsTags = TagColorResolver.sortTags(
+            tags = base.workspaceTags,
+            mode = prefs.tagDisplayMode,
+            colorGroupsById = groupsById,
+            wallpaperMode = prefs.wallpaperTagColors
+        )
         LibraryUiState(
             workspaces = base.workspaces,
             activeWorkspace = base.activeWorkspace,
-            workspaceTags = base.workspaceTags,
+            workspaceTags = sortedWsTags,
             allGlobalTags = base.allGlobalTags,
+            colorGroups = base.colorGroups,
             files = filtered,
             totalWorkspaceFileCount = base.files.size,
             missingFileCount = base.files.count { it.isMissing },
@@ -145,13 +164,16 @@ class MainViewModel(
     val searchHits: StateFlow<List<GlobalSearchHit>> = combine(
         container.dbGeneration.flatMapLatest { repo.observeAllWorkspaceFiles() },
         activeWorkspaceFlow,
+        colorGroupsFlow,
+        preferences,
         _searchState
-    ) { allHits, activeWs, search ->
+    ) { allHits, activeWs, colorGroups, prefs, search ->
         val scopedHits = if (search.searchAllWorkspaces || activeWs == null) {
             allHits
         } else {
             allHits.filter { it.workspaceId == activeWs.id }
         }
+        val groupsById = colorGroups.associateBy { it.id }
         val parsed = SearchQueryParser.parse(search.query)
         scopedHits.filter { hit ->
             val matchesQuery = SearchQueryParser.matches(hit.file, parsed)
@@ -164,7 +186,15 @@ class MainViewModel(
                     FilterMode.OR -> search.selectedTagIds.any { it in fileTagIds }
                 }
             }
-            matchesQuery && matchesTags
+            val matchesColors = if (search.selectedColorKeys.isEmpty()) {
+                true
+            } else {
+                val fileColorKeys = hit.file.tags.mapNotNull {
+                    TagColorResolver.colorBucketKey(it, groupsById, prefs.wallpaperTagColors)
+                }.toSet()
+                search.selectedColorKeys.any { it in fileColorKeys }
+            }
+            matchesQuery && matchesTags && matchesColors
         }.sortedBy { it.file.displayName.lowercase() }
     }.stateIn(
         viewModelScope,
@@ -301,8 +331,19 @@ class MainViewModel(
         val cur = _searchState.value
         _searchState.value = cur.copy(
             searchAllWorkspaces = !cur.searchAllWorkspaces,
-            selectedTagIds = emptySet()
+            selectedTagIds = emptySet(),
+            selectedColorKeys = emptySet()
         )
+    }
+
+    fun toggleSearchColorKey(colorKey: String) {
+        val cur = _searchState.value
+        val next = if (colorKey in cur.selectedColorKeys) {
+            cur.selectedColorKeys - colorKey
+        } else {
+            cur.selectedColorKeys + colorKey
+        }
+        _searchState.value = cur.copy(selectedColorKeys = next)
     }
 
     // --- Selection ---
@@ -350,6 +391,37 @@ class MainViewModel(
         viewModelScope.launch { prefsRepo.dismissKeepAndroidOpen() }
     }
 
+    fun setTagDisplayMode(mode: TagDisplayMode) {
+        viewModelScope.launch { prefsRepo.setTagDisplayMode(mode) }
+    }
+
+    fun setWallpaperTagColors(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setWallpaperTagColors(enabled) }
+    }
+
+    // --- Color Groups ---
+
+    fun createColorGroup(name: String, colorArgb: Int, dynamicSlot: Int, onCreated: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            repo.createColorGroup(name, colorArgb, dynamicSlot)
+                .onSuccess { onCreated(it) }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+        }
+    }
+
+    fun updateColorGroup(id: Long, name: String, colorArgb: Int, dynamicSlot: Int) {
+        viewModelScope.launch {
+            repo.updateColorGroup(id, name, colorArgb, dynamicSlot)
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+        }
+    }
+
+    fun deleteColorGroup(id: Long) {
+        viewModelScope.launch {
+            repo.deleteColorGroup(id)
+        }
+    }
+
     // --- Files & Tags ---
 
     fun importFiles(files: List<File>) {
@@ -382,10 +454,15 @@ class MainViewModel(
         }
     }
 
-    fun createTagInActiveWorkspace(name: String, colorArgb: Int? = null, onCreated: (Long) -> Unit = {}) {
+    fun createTagInActiveWorkspace(
+        name: String,
+        colorArgb: Int? = null,
+        colorGroupId: Long? = null,
+        onCreated: (Long) -> Unit = {}
+    ) {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
-            repo.createOrAttachTagToWorkspace(wsId, name, colorArgb)
+            repo.createOrAttachTagToWorkspace(wsId, name, colorArgb, colorGroupId)
                 .onSuccess { tagId ->
                     onCreated(tagId)
                 }
@@ -393,9 +470,9 @@ class MainViewModel(
         }
     }
 
-    fun updateTag(tagId: Long, newName: String, colorArgb: Int) {
+    fun updateTag(tagId: Long, newName: String, colorArgb: Int, colorGroupId: Long? = null) {
         viewModelScope.launch {
-            repo.updateTag(tagId, newName, colorArgb)
+            repo.updateTag(tagId, newName, colorArgb, colorGroupId)
                 .onSuccess { showMessage(str(R.string.msg_tag_updated)) }
                 .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
         }
@@ -554,7 +631,8 @@ class MainViewModel(
         val activeWorkspace: WorkspaceItem?,
         val workspaceTags: List<TagItem>,
         val allGlobalTags: List<TagItem>,
-        val files: List<FileItem>
+        val files: List<FileItem>,
+        val colorGroups: List<ColorGroupItem> = emptyList()
     )
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

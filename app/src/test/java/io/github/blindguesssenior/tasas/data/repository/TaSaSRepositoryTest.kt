@@ -216,4 +216,20 @@ class TaSaSRepositoryTest {
         assertEquals(listOf("Intro", "Highlight"), afterReorder.map { it.name })
         assertEquals(83_000L, afterReorder.first { it.id == t1 }.timestampMs)
     }
+
+    @Test
+    fun colorGroupRequiresNameAndAttachesToTags() = runTest {
+        val ws = repo.createWorkspace("Colors").getOrThrow()
+        assertTrue(repo.createColorGroup("   ", 0, 0).isFailure)
+
+        val groupId = repo.createColorGroup("Priority", 0xFFC62828.toInt(), dynamicSlot = 0).getOrThrow()
+        val tagId = repo.createOrAttachTagToWorkspace(ws, "Urgent", colorGroupId = groupId).getOrThrow()
+
+        val tags = repo.observeWorkspaceTags(ws).first()
+        assertEquals(groupId, tags.first { it.id == tagId }.colorGroupId)
+
+        val groups = repo.observeColorGroups().first()
+        assertEquals(1, groups.size)
+        assertEquals("Priority", groups.single().name)
+    }
 }
