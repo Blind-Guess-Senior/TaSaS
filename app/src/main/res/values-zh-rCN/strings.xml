@@ -145,12 +145,12 @@
     <!-- Automation -->
     <string name="picker_title_watch">选择同步文件夹</string>
     <string name="picker_watch_dir">选择此文件夹</string>
-    <string name="watched_folders_title">文件夹同步</string>
+    <string name="watched_folders_title">文件夹同步 · %1$s</string>
     <string name="watched_folders_empty">暂无同步文件夹</string>
     <string name="watched_folders_sync_now">立即同步</string>
     <string name="watched_folders_add">添加文件夹</string>
     <string name="watched_folders_recursive">包含子文件夹</string>
-    <string name="auto_tag_title">自动附加标签</string>
+    <string name="auto_tag_title">自动附加标签 · %1$s</string>
     <string name="auto_tag_empty">暂无规则</string>
     <string name="auto_tag_apply_now">立即应用</string>
     <string name="auto_tag_add">新建规则</string>

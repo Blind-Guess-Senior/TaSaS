@@ -59,6 +59,7 @@ private val GUI_FIELDS = listOf("EXT", "NAME", "NAME_REGEX", "PATH", "PATH_REGEX
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutoTagScreen(
+    workspaceName: String,
     rules: List<AutoTagRuleEntity>,
     onNavigateBack: () -> Unit,
     onSaveRule: (AutoTagRuleEntity) -> Unit,
@@ -72,7 +73,13 @@ fun AutoTagScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.auto_tag_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.auto_tag_title, workspaceName),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(

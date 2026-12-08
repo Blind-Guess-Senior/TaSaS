@@ -145,12 +145,12 @@
     <!-- Automation -->
     <string name="picker_title_watch">Select folder</string>
     <string name="picker_watch_dir">Select this folder</string>
-    <string name="watched_folders_title">Folder sync</string>
+    <string name="watched_folders_title">Folder sync · %1$s</string>
     <string name="watched_folders_empty">No synced folders yet</string>
     <string name="watched_folders_sync_now">Sync now</string>
     <string name="watched_folders_add">Add folder</string>
     <string name="watched_folders_recursive">Include subfolders</string>
-    <string name="auto_tag_title">Auto-tagging</string>
+    <string name="auto_tag_title">Auto-tagging · %1$s</string>
     <string name="auto_tag_empty">No rules yet</string>
     <string name="auto_tag_apply_now">Apply now</string>
     <string name="auto_tag_add">Add rule</string>

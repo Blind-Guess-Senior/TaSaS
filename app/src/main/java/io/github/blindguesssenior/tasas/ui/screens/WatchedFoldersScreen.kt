@@ -43,6 +43,7 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WatchedFoldersScreen(
+    workspaceName: String,
     folders: List<WatchedFolderEntity>,
     onNavigateBack: () -> Unit,
     onAddFolder: () -> Unit,
@@ -54,7 +55,13 @@ fun WatchedFoldersScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.watched_folders_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.watched_folders_title, workspaceName),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(

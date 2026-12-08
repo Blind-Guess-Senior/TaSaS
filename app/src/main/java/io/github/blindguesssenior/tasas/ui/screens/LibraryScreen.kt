@@ -34,10 +34,12 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -117,6 +119,10 @@ fun LibraryScreen(
     onOpenRecoveryScanPicker: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWatchedFolders: () -> Unit,
+    onOpenAutoTag: () -> Unit,
+    watchedFolderCount: Int,
+    autoTagRuleCount: Int,
     onSelectWorkspace: (Long) -> Unit,
     onCreateWorkspace: (String) -> Unit,
     onRenameWorkspace: (Long, String) -> Unit,
@@ -224,6 +230,60 @@ fun LibraryScreen(
                         onClick = {
                             scope.launch { drawerState.close() }
                             showTagManagerSheet = true
+                        },
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(50.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.settings_watched_folders), style = MaterialTheme.typography.bodyLarge) },
+                        badge = {
+                            if (watchedFolderCount > 0) {
+                                Text(
+                                    text = "$watchedFolderCount",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Default.FolderCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenWatchedFolders()
+                        },
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(50.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.settings_auto_tag), style = MaterialTheme.typography.bodyLarge) },
+                        badge = {
+                            if (autoTagRuleCount > 0) {
+                                Text(
+                                    text = "$autoTagRuleCount",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenAutoTag()
                         },
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)

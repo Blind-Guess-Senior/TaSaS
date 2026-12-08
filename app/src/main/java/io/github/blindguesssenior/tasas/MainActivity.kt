@@ -153,6 +153,16 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                     viewModel.dismissKeepAndroidOpenForSession()
                                     navController.navigate(Routes.SETTINGS)
                                 },
+                                onOpenWatchedFolders = {
+                                    viewModel.dismissKeepAndroidOpenForSession()
+                                    navController.navigate(Routes.WATCHED_FOLDERS)
+                                },
+                                onOpenAutoTag = {
+                                    viewModel.dismissKeepAndroidOpenForSession()
+                                    navController.navigate(Routes.AUTO_TAG)
+                                },
+                                watchedFolderCount = watchedFolders.size,
+                                autoTagRuleCount = autoTagRules.size,
                                 onSelectWorkspace = viewModel::selectWorkspace,
                                 onCreateWorkspace = viewModel::createWorkspace,
                                 onRenameWorkspace = viewModel::renameWorkspace,
@@ -252,18 +262,13 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onRestoreBackup = viewModel::restoreDatabaseBackup,
                                 onOpenRecoveryScan = {
                                     navController.navigate(Routes.RECOVERY_PICKER)
-                                },
-                                onOpenWatchedFolders = {
-                                    navController.navigate(Routes.WATCHED_FOLDERS)
-                                },
-                                onOpenAutoTag = {
-                                    navController.navigate(Routes.AUTO_TAG)
                                 }
                             )
                         }
 
                         composable(Routes.WATCHED_FOLDERS) {
                             WatchedFoldersScreen(
+                                workspaceName = libraryState.activeWorkspace?.name.orEmpty(),
                                 folders = watchedFolders,
                                 onNavigateBack = { navController.popBackStack() },
                                 onAddFolder = { navController.navigate(Routes.WATCH_PICKER) },
@@ -285,6 +290,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
 
                         composable(Routes.AUTO_TAG) {
                             AutoTagScreen(
+                                workspaceName = libraryState.activeWorkspace?.name.orEmpty(),
                                 rules = autoTagRules,
                                 onNavigateBack = { navController.popBackStack() },
                                 onSaveRule = viewModel::saveAutoTagRule,

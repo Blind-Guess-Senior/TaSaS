@@ -14,10 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.FindReplace
-import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,9 +61,7 @@ fun SettingsScreen(
     onSetAlwaysAskOpenWith: (Boolean) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onRestoreBackup: (Uri) -> Unit,
-    onOpenRecoveryScan: () -> Unit,
-    onOpenWatchedFolders: () -> Unit,
-    onOpenAutoTag: () -> Unit
+    onOpenRecoveryScan: () -> Unit
 ) {
     val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -199,20 +195,6 @@ fun SettingsScreen(
                 headlineContent = { Text(stringResource(R.string.settings_recover_missing)) },
                 leadingContent = { Icon(Icons.Default.FindReplace, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onOpenRecoveryScan)
-            )
-
-            HorizontalDivider()
-            SectionHeader(stringResource(R.string.settings_section_automation))
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_watched_folders)) },
-                leadingContent = { Icon(Icons.Default.FolderCopy, contentDescription = null) },
-                modifier = Modifier.clickable(onClick = onOpenWatchedFolders)
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_auto_tag)) },
-                leadingContent = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
-                modifier = Modifier.clickable(onClick = onOpenAutoTag)
             )
 
             HorizontalDivider()
