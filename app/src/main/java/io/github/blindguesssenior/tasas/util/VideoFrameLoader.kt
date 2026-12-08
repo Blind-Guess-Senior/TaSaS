@@ -1,6 +1,7 @@
 package io.github.blindguesssenior.tasas.util
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
@@ -9,10 +10,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Reliable video frame & duration loader backed by ParcelFileDescriptor + MediaMetadataRetriever.
- *
- * Uses a multi-tier fallback (OPTION_CLOSEST -> OPTION_CLOSEST_SYNC -> default frame) and
- * ensures returned bitmaps are software-backed ARGB_8888 so Compose Image never renders black.
+ * Video frame & duration loader backed by ParcelFileDescriptor + MediaMetadataRetriever
+ * with explicit ARGB_8888 BitmapParams (avoids RGB_565 codec rejections on HDR/10-bit videos)
+ * and a multi-tier fallback.
  */
 object VideoFrameLoader {
     private val cache = object : LruCache<String, Bitmap>(32 * 1024) {
@@ -21,6 +21,11 @@ object VideoFrameLoader {
 
     fun getCached(filePath: String, timestampMs: Long?, maxWidth: Int = 360): Bitmap? {
         return cache.get(cacheKey(filePath, timestampMs, maxWidth))
+    }
+
+    fun putCached(filePath: String, timestampMs: Long?, source: Bitmap, maxWidth: Int = 360) {
+        val safe = ensureSoftwareBitmap(source, maxWidth, maxWidth)
+        cache.put(cacheKey(filePath, timestampMs, maxWidth), safe)
     }
 
     suspend fun getDurationMs(filePath: String): Long = withContext(Dispatchers.IO) {
@@ -72,27 +77,40 @@ object VideoFrameLoader {
                         }
                     }
                     val timeUs = targetMs * 1000L
+                    val argbParams = MediaMetadataRetriever.BitmapParams().apply {
+                        preferredConfig = Bitmap.Config.ARGB_8888
+                    }
 
-                    // Tier 1: exact scaled frame
+                    // Tier 1: exact scaled frame with ARGB_8888
                     retriever.getScaledFrameAtTime(
                         timeUs,
                         MediaMetadataRetriever.OPTION_CLOSEST,
                         maxWidth,
-                        maxHeight
+                        maxHeight,
+                        argbParams
                     )
-                        // Tier 2: exact unscaled frame
-                        ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
-                        // Tier 3: nearest sync scaled frame
+                        // Tier 2: exact unscaled frame with ARGB_8888
+                        ?: retriever.getFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST,
+                            argbParams
+                        )
+                        // Tier 3: nearest sync scaled frame with ARGB_8888
                         ?: retriever.getScaledFrameAtTime(
                             timeUs,
                             MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                             maxWidth,
-                            maxHeight
+                            maxHeight,
+                            argbParams
                         )
                         // Tier 4: nearest sync unscaled frame
                         ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                         // Tier 5: default representative frame
                         ?: retriever.getFrameAtTime(-1L)
+                        // Tier 6: embedded video cover art if present
+                        ?: retriever.embeddedPicture?.let { bytes ->
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }
                 } finally {
                     retriever.release()
                 }
