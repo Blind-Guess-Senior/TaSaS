@@ -2,6 +2,7 @@ package io.github.blindguesssenior.tasas.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -37,10 +38,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
@@ -72,7 +76,6 @@ fun SearchScreen(
     workspaceTags: List<TagItem>,
     allGlobalTags: List<TagItem>,
     workspaceColorGroups: List<ColorGroupItem>,
-    allColorGroups: List<ColorGroupItem>,
     wallpaperTagColors: Boolean,
     showColorGroupNames: Boolean,
     hits: List<GlobalSearchHit>,
@@ -86,9 +89,13 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
-    val activeColorGroups = if (searchState.searchAllWorkspaces) allColorGroups else workspaceColorGroups
-    val groupsById = remember(activeColorGroups) { activeColorGroups.associateBy { it.id } }
+    val groupsById = remember(workspaceColorGroups) { workspaceColorGroups.associateBy { it.id } }
     var showColorGroupMenu by remember { mutableStateOf(false) }
+
+    val colorGroupFilterEnabled = !searchState.searchAllWorkspaces && workspaceColorGroups.isNotEmpty()
+    LaunchedEffect(colorGroupFilterEnabled) {
+        if (!colorGroupFilterEnabled) showColorGroupMenu = false
+    }
 
     BackHandler { onNavigateBack() }
 
@@ -100,6 +107,7 @@ fun SearchScreen(
         availableTags,
         searchState.selectedTagIds,
         searchState.selectedColorKeys,
+        searchState.searchAllWorkspaces,
         groupsById,
         parsed.activeHashPrefix
     ) {
@@ -108,7 +116,8 @@ fun SearchScreen(
             val isSelected = tag.id in searchState.selectedTagIds
             val matchesHash = hashPrefix.isNullOrEmpty() ||
                 tag.name.contains(hashPrefix, ignoreCase = true)
-            val matchesColor = searchState.selectedColorKeys.isEmpty() ||
+            val matchesColor = searchState.searchAllWorkspaces ||
+                searchState.selectedColorKeys.isEmpty() ||
                 TagColorResolver.colorBucketKey(tag, groupsById) in searchState.selectedColorKeys
             isSelected || (matchesHash && matchesColor)
         }
@@ -172,58 +181,101 @@ fun SearchScreen(
                             )
                         }
                     }
-                    // Top-right color group filter button: shows ALL color groups (including empty ones)
+                    // Tag group filter: strictly scoped to active workspace, disabled in all-workspaces mode
                     Box {
-                        val hasColorFilter = searchState.selectedColorKeys.isNotEmpty()
-                        IconButton(onClick = { showColorGroupMenu = true }) {
+                        val hasColorFilter = colorGroupFilterEnabled && searchState.selectedColorKeys.isNotEmpty()
+                        IconButton(
+                            enabled = colorGroupFilterEnabled,
+                            onClick = { showColorGroupMenu = true }
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Palette,
                                 contentDescription = stringResource(R.string.color_group_title),
-                                tint = if (hasColorFilter) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = when {
+                                    !colorGroupFilterEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    hasColorFilter -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
                         }
                         DropdownMenu(
-                            expanded = showColorGroupMenu,
+                            expanded = showColorGroupMenu && colorGroupFilterEnabled,
                             onDismissRequest = { showColorGroupMenu = false }
                         ) {
-                            activeColorGroups.forEachIndexed { idx, group ->
-                                val key = "group:${group.id}"
-                                val selected = key in searchState.selectedColorKeys
-                                val resolved = TagColorResolver.resolveGroupColor(
-                                    group = group,
-                                    wallpaperMode = wallpaperTagColors,
-                                    colorScheme = colorScheme
-                                )
-                                val label = if (showColorGroupNames) {
-                                    group.name.ifBlank {
-                                        stringResource(R.string.color_group_default_name, idx + 1)
-                                    }
-                                } else {
-                                    group.name.ifBlank {
-                                        stringResource(R.string.color_group_default_name, idx + 1)
-                                    }
+                            if (showColorGroupNames) {
+                                workspaceColorGroups.forEach { group ->
+                                    val key = "group:${group.id}"
+                                    val selected = key in searchState.selectedColorKeys
+                                    val resolved = TagColorResolver.resolveGroupColor(
+                                        group = group,
+                                        wallpaperMode = wallpaperTagColors,
+                                        colorScheme = colorScheme
+                                    )
+                                    val label = group.name.ifBlank { TagColorResolver.toHex(resolved) }
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(resolved)
+                                            )
+                                        },
+                                        text = { Text(label) },
+                                        trailingIcon = if (selected) {
+                                            { Icon(Icons.Default.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = { onToggleColorKey(key) }
+                                    )
                                 }
-                                DropdownMenuItem(
-                                    leadingIcon = {
+                            } else {
+                                FlowRow(
+                                    modifier = Modifier
+                                        .widthIn(min = 180.dp, max = 240.dp)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    workspaceColorGroups.forEach { group ->
+                                        val key = "group:${group.id}"
+                                        val selected = key in searchState.selectedColorKeys
+                                        val resolved = TagColorResolver.resolveGroupColor(
+                                            group = group,
+                                            wallpaperMode = wallpaperTagColors,
+                                            colorScheme = colorScheme
+                                        )
                                         Box(
                                             modifier = Modifier
-                                                .size(16.dp)
+                                                .size(32.dp)
                                                 .clip(CircleShape)
                                                 .background(resolved)
-                                        )
-                                    },
-                                    text = { Text(label) },
-                                    trailingIcon = if (selected) {
-                                        { Icon(Icons.Default.Check, contentDescription = null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = { onToggleColorKey(key) }
-                                )
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier.border(
+                                                            2.5.dp,
+                                                            MaterialTheme.colorScheme.onSurface,
+                                                            CircleShape
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                                .clickable { onToggleColorKey(key) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -236,93 +288,121 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Rows 1–2: Tags in a 2-row vertically scrollable FlowRow (scroll UP/DOWN, never horizontal, stable order)
-            if (visibleTags.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 96.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    visibleTags.forEach { tag ->
-                        val isSelected = tag.id in searchState.selectedTagIds
-                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+            // Elevated header separating tag/scope filters from the scrollable file results
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(1f)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 2 full rows of vertically scrollable tags (116dp fits 2 full FilterChip rows + borders cleanly)
+                    if (visibleTags.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 116.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            visibleTags.forEach { tag ->
+                                val isSelected = tag.id in searchState.selectedTagIds
+                                val resolved = TagColorResolver.resolveTagColor(
+                                    tag,
+                                    if (searchState.searchAllWorkspaces) emptyMap() else groupsById,
+                                    wallpaperTagColors,
+                                    colorScheme
+                                )
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        onToggleTag(tag.id)
+                                        if (!isSelected && parsed.activeHashPrefix != null) {
+                                            onQueryChange(SearchQueryParser.stripTrailingHashToken(searchState.query))
+                                        }
+                                    },
+                                    label = { Text("#${tag.name}") },
+                                    leadingIcon = if (resolved != null) {
+                                        {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(resolved)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Scope toggle ("Include other workspaces") + AND/OR match logic
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                onToggleTag(tag.id)
-                                if (!isSelected && parsed.activeHashPrefix != null) {
-                                    onQueryChange(SearchQueryParser.stripTrailingHashToken(searchState.query))
-                                }
-                            },
-                            label = { Text("#${tag.name}") },
-                            leadingIcon = if (resolved != null) {
+                            selected = searchState.searchAllWorkspaces,
+                            onClick = onToggleAllWorkspaces,
+                            label = { Text(stringResource(R.string.search_include_other_workspaces)) },
+                            leadingIcon = if (searchState.searchAllWorkspaces) {
                                 {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(resolved)
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             } else {
                                 null
                             }
                         )
-                    }
-                }
 
-                if (selectedTagCount >= 2) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.filter_match_logic),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FilterChip(
-                            selected = searchState.filterMode == FilterMode.AND,
-                            onClick = {
-                                if (searchState.filterMode != FilterMode.AND) onToggleMode()
-                            },
-                            label = { Text("AND") }
-                        )
-                        FilterChip(
-                            selected = searchState.filterMode == FilterMode.OR,
-                            onClick = {
-                                if (searchState.filterMode != FilterMode.OR) onToggleMode()
-                            },
-                            label = { Text("OR") }
-                        )
+                        if (selectedTagCount >= 2) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = searchState.filterMode == FilterMode.AND,
+                                    onClick = {
+                                        if (searchState.filterMode != FilterMode.AND) onToggleMode()
+                                    },
+                                    label = { Text("AND") }
+                                )
+                                FilterChip(
+                                    selected = searchState.filterMode == FilterMode.OR,
+                                    onClick = {
+                                        if (searchState.filterMode != FilterMode.OR) onToggleMode()
+                                    },
+                                    label = { Text("OR") }
+                                )
+                            }
+                        }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 }
             }
 
-            HorizontalDivider()
-
             if (hits.isEmpty()) {
-                Column(
+                Box(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = stringResource(R.string.search_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    SecondaryWorkspaceScopeFooter(
-                        includeOtherWorkspaces = searchState.searchAllWorkspaces,
-                        onToggle = onToggleAllWorkspaces
                     )
                 }
             } else {
@@ -345,6 +425,7 @@ fun SearchScreen(
                                     mimeType = hit.file.mimeType,
                                     isMissing = hit.file.isMissing,
                                     videoFrameTimestampMs = activeFrameTs,
+                                    lastModified = hit.file.lastModified,
                                     modifier = Modifier.size(48.dp)
                                 )
                             },
@@ -372,7 +453,7 @@ fun SearchScreen(
                                     if (hit.file.tags.isNotEmpty()) {
                                         TagPillsRow(
                                             tags = hit.file.tags,
-                                            groupsById = groupsById,
+                                            groupsById = if (searchState.searchAllWorkspaces) emptyMap() else groupsById,
                                             wallpaperTagColors = wallpaperTagColors
                                         )
                                     }
@@ -390,49 +471,8 @@ fun SearchScreen(
                             }
                         )
                     }
-
-                    // Low-key footer at the very bottom of results (secondary, never clutters top UI)
-                    item(key = "workspace_scope_footer") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            SecondaryWorkspaceScopeFooter(
-                                includeOtherWorkspaces = searchState.searchAllWorkspaces,
-                                onToggle = onToggleAllWorkspaces
-                            )
-                        }
-                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SecondaryWorkspaceScopeFooter(
-    includeOtherWorkspaces: Boolean,
-    onToggle: () -> Unit
-) {
-    TextButton(onClick = onToggle) {
-        if (includeOtherWorkspaces) {
-            Icon(
-                Icons.Default.Check,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.size(6.dp))
-        }
-        Text(
-            text = stringResource(R.string.search_include_other_workspaces),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (includeOtherWorkspaces) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-        )
     }
 }

@@ -95,7 +95,10 @@
     <string name="color_group_new">新建分组</string>
     <string name="color_group_edit">编辑分组</string>
     <string name="color_group_name_label">分组名称</string>
-    <string name="color_group_default_name">分组 %1$d</string>
+    <string name="section_tags">标签</string>
+    <string name="tag_ungrouped_section">未分组</string>
+    <string name="tag_bar_expand">展开标签栏</string>
+    <string name="tag_bar_collapse">收起标签栏</string>
     <string name="settings_wallpaper_tag_colors">内置标签组使用壁纸取色</string>
     <string name="settings_show_color_group_names">显示标签组名称</string>
     <string name="video_frame_section_title">视频帧标记</string>

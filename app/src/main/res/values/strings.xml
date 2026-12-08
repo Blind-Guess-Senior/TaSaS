@@ -95,7 +95,10 @@
     <string name="color_group_new">New group</string>
     <string name="color_group_edit">Edit group</string>
     <string name="color_group_name_label">Group name</string>
-    <string name="color_group_default_name">Group %1$d</string>
+    <string name="section_tags">Tags</string>
+    <string name="tag_ungrouped_section">Ungrouped</string>
+    <string name="tag_bar_expand">Expand tags</string>
+    <string name="tag_bar_collapse">Collapse tags</string>
     <string name="settings_wallpaper_tag_colors">Wallpaper colors for built-in groups</string>
     <string name="settings_show_color_group_names">Show tag group names</string>
     <string name="video_frame_section_title">Video frame tags</string>

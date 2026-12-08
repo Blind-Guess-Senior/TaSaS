@@ -21,10 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +49,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -309,7 +313,7 @@ fun SingleFileTagSheet(
             }
 
             if (colorGroups.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 ColorGroupFilterStrip(
                     colorGroups = colorGroups,
                     selectedGroupId = activeGroupFilterId,
@@ -321,7 +325,24 @@ fun SingleFileTagSheet(
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Label,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(R.string.section_tags),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             if (workspaceTags.isEmpty()) {
                 Text(
@@ -419,10 +440,15 @@ fun SingleFileTagSheet(
                                     IconButton(
                                         enabled = index > 0,
                                         onClick = {
+                                            val prevId = selectedTagsOrdered.getOrNull(index - 1)?.id ?: return@IconButton
                                             val mutable = selectedIds.toMutableList()
-                                            val item = mutable.removeAt(index)
-                                            mutable.add(index - 1, item)
-                                            selectedIds = mutable
+                                            val curIdx = mutable.indexOf(tag.id)
+                                            val prevIdx = mutable.indexOf(prevId)
+                                            if (curIdx > 0 && prevIdx >= 0) {
+                                                mutable[curIdx] = prevId
+                                                mutable[prevIdx] = tag.id
+                                                selectedIds = mutable
+                                            }
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
@@ -435,10 +461,15 @@ fun SingleFileTagSheet(
                                     IconButton(
                                         enabled = index < selectedTagsOrdered.lastIndex,
                                         onClick = {
+                                            val nextId = selectedTagsOrdered.getOrNull(index + 1)?.id ?: return@IconButton
                                             val mutable = selectedIds.toMutableList()
-                                            val item = mutable.removeAt(index)
-                                            mutable.add(index + 1, item)
-                                            selectedIds = mutable
+                                            val curIdx = mutable.indexOf(tag.id)
+                                            val nextIdx = mutable.indexOf(nextId)
+                                            if (curIdx >= 0 && nextIdx >= 0) {
+                                                mutable[curIdx] = nextId
+                                                mutable[nextIdx] = tag.id
+                                                selectedIds = mutable
+                                            }
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
@@ -547,6 +578,7 @@ fun SingleFileTagSheet(
             filePath = file.filePath,
             tagName = tag.name,
             initialTimestampMs = draftTimestamps[tag.id],
+            lastModified = file.lastModified,
             onDismiss = { pickingFrameForTag = null },
             onConfirm = { ts ->
                 draftTimestamps = draftTimestamps + (tag.id to ts)
@@ -655,7 +687,7 @@ fun BatchTagSheet(
             }
 
             if (colorGroups.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 ColorGroupFilterStrip(
                     colorGroups = colorGroups,
                     selectedGroupId = activeGroupFilterId,
@@ -667,7 +699,24 @@ fun BatchTagSheet(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Label,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(R.string.section_tags),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             HorizontalDivider()
 
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
@@ -735,63 +784,116 @@ private fun ColorGroupFilterStrip(
     onToggleGroup: (Long) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        colorGroups.forEachIndexed { idx, group ->
-            val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
-            val isSelected = selectedGroupId == group.id
-            if (showColorGroupNames) {
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onToggleGroup(group.id) },
-                    label = {
-                        Text(
-                            group.name.ifBlank {
-                                stringResource(R.string.color_group_default_name, idx + 1)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Palette,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(R.string.color_group_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                colorGroups.forEach { group ->
+                    val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
+                    val isSelected = selectedGroupId == group.id
+                    if (showColorGroupNames) {
+                        val label = group.name.ifBlank { TagColorResolver.toHex(groupColor) }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isSelected) {
+                                groupColor.copy(alpha = 0.22f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) groupColor else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .clickable { onToggleGroup(group.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(groupColor)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
-                        )
-                    },
-                    leadingIcon = {
+                        }
+                    } else {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(groupColor)
-                        )
-                    }
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(groupColor)
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(
-                                    2.5.dp,
-                                    MaterialTheme.colorScheme.onSurface,
-                                    CircleShape
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            2.5.dp,
+                                            MaterialTheme.colorScheme.onSurface,
+                                            CircleShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                            } else {
-                                Modifier
+                                .clickable { onToggleGroup(group.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
                             }
-                        )
-                        .clickable { onToggleGroup(group.id) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSelected) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        }
                     }
                 }
             }

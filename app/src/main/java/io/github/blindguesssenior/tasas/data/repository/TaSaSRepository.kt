@@ -107,21 +107,6 @@ class TaSaSRepository(
             }
         }
 
-    fun observeAllColorGroups(): Flow<List<ColorGroupItem>> =
-        colorGroupDao.observeAll().map { list ->
-            list.map {
-                ColorGroupItem(
-                    id = it.id,
-                    workspaceId = it.workspaceId,
-                    name = it.name,
-                    colorArgb = it.colorArgb,
-                    dynamicSlot = it.dynamicSlot,
-                    isBuiltin = it.isBuiltin,
-                    sortOrder = it.sortOrder
-                )
-            }
-        }
-
     suspend fun ensureDefaultColorGroupsForAllWorkspaces() = withContext(Dispatchers.IO) {
         for (ws in workspaceDao.getAll()) {
             ensureDefaultColorGroupsForWorkspace(ws.id)

@@ -78,7 +78,6 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
-    val allColorGroups by viewModel.allColorGroups.collectAsStateWithLifecycle()
     val kaoDismissedForSession by viewModel.kaoDismissedForSession.collectAsStateWithLifecycle()
     val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
     val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
@@ -182,6 +181,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onRemoveTagFromWorkspace = viewModel::removeTagFromActiveWorkspace,
                                 onSetTagSortOrder = viewModel::setTagSortOrder,
                                 onSetTagGroupByColor = viewModel::setTagGroupByColor,
+                                onSetTagBarExpanded = viewModel::setTagBarExpanded,
                                 onCreateColorGroup = viewModel::createColorGroup,
                                 onUpdateColorGroup = viewModel::updateColorGroup,
                                 onDeleteColorGroup = viewModel::deleteColorGroup,
@@ -230,7 +230,6 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 workspaceTags = libraryState.workspaceTags,
                                 allGlobalTags = libraryState.allGlobalTags,
                                 workspaceColorGroups = libraryState.colorGroups,
-                                allColorGroups = allColorGroups,
                                 wallpaperTagColors = preferences.wallpaperTagColors,
                                 showColorGroupNames = preferences.showColorGroupNames,
                                 hits = searchHits,

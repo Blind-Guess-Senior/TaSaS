@@ -115,16 +115,6 @@ class MainViewModel(
         .flatMapLatest { repo.observeAllTags() }
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    private val allColorGroupsFlow = container.dbGeneration
-        .flatMapLatest { repo.observeAllColorGroups() }
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
-
-    val allColorGroups: StateFlow<List<ColorGroupItem>> = allColorGroupsFlow.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        emptyList()
-    )
-
     private val activeWorkspaceFlow = combine(workspacesFlow, preferences) { list, prefs ->
         list.firstOrNull { it.id == prefs.activeWorkspaceId } ?: list.firstOrNull()
     }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)

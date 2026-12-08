@@ -1,14 +1,19 @@
 package io.github.blindguesssenior.tasas.ui.screens
 
 import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,10 +21,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -45,7 +52,10 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Warning
+import androidx.core.net.toUri
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DrawerValue
@@ -81,7 +91,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -110,7 +122,7 @@ import io.github.blindguesssenior.tasas.util.FileActions
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -143,6 +155,7 @@ fun LibraryScreen(
     onRemoveTagFromWorkspace: (Long) -> Unit,
     onSetTagSortOrder: (TagSortOrder) -> Unit,
     onSetTagGroupByColor: (Boolean) -> Unit,
+    onSetTagBarExpanded: (Boolean) -> Unit,
     onCreateColorGroup: (String, Int, (Long) -> Unit) -> Unit,
     onUpdateColorGroup: (Long, String, Int) -> Unit,
     onDeleteColorGroup: (Long) -> Unit,
@@ -174,6 +187,14 @@ fun LibraryScreen(
     val inSelectionMode = state.selectedFileIds.isNotEmpty()
     val tapAction = state.preferences.fileTapAction
     val alwaysAskOpen = state.preferences.alwaysAskOpenWith
+    val tagBarExpanded = state.preferences.tagBarExpanded
+
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+    BackHandler(enabled = !drawerState.isOpen && inSelectionMode) {
+        onClearSelection()
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -578,7 +599,7 @@ fun LibraryScreen(
                                             context.startActivity(
                                                 Intent(
                                                     Intent.ACTION_VIEW,
-                                                    Uri.parse("https://keepandroidopen.org")
+                                                    "https://keepandroidopen.org".toUri()
                                                 )
                                             )
                                         }
@@ -627,42 +648,109 @@ fun LibraryScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = state.filter.untaggedOnly,
-                        onClick = onToggleUntaggedOnly,
-                        label = { Text(stringResource(R.string.filter_untagged)) }
-                    )
+                if (tagBarExpanded) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            TagBarLayoutToggle(
+                                expanded = true,
+                                onToggle = { onSetTagBarExpanded(false) }
+                            )
+                            DashedVerticalDivider()
+                        }
 
-                    state.workspaceTags.forEach { tag ->
-                        val selected = tag.id in state.filter.selectedTagIds
-                        val resolvedColor = TagColorResolver.resolveTagColor(
-                            tag, groupsById, wallpaperColors, colorScheme
-                        )
                         FilterChip(
-                            selected = selected,
-                            onClick = { onToggleFilterTag(tag.id) },
-                            label = { Text("${tag.name} (${tag.fileCount})") },
-                            leadingIcon = if (resolvedColor != null) {
-                                {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(resolvedColor)
-                                    )
-                                }
-                            } else {
-                                null
-                            }
+                            selected = state.filter.untaggedOnly,
+                            onClick = onToggleUntaggedOnly,
+                            label = { Text(stringResource(R.string.filter_untagged)) }
                         )
+
+                        state.workspaceTags.forEach { tag ->
+                            val selected = tag.id in state.filter.selectedTagIds
+                            val resolvedColor = TagColorResolver.resolveTagColor(
+                                tag, groupsById, wallpaperColors, colorScheme
+                            )
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onToggleFilterTag(tag.id) },
+                                label = { Text("${tag.name} (${tag.fileCount})") },
+                                leadingIcon = if (resolvedColor != null) {
+                                    {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(resolvedColor)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TagBarLayoutToggle(
+                            expanded = false,
+                            onToggle = { onSetTagBarExpanded(true) }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        DashedVerticalDivider()
+                        Spacer(Modifier.width(8.dp))
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(end = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item(key = "__untagged__") {
+                                FilterChip(
+                                    selected = state.filter.untaggedOnly,
+                                    onClick = onToggleUntaggedOnly,
+                                    label = { Text(stringResource(R.string.filter_untagged)) }
+                                )
+                            }
+                            items(state.workspaceTags, key = { it.id }) { tag ->
+                                val selected = tag.id in state.filter.selectedTagIds
+                                val resolvedColor = TagColorResolver.resolveTagColor(
+                                    tag, groupsById, wallpaperColors, colorScheme
+                                )
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onToggleFilterTag(tag.id) },
+                                    label = { Text("${tag.name} (${tag.fileCount})") },
+                                    leadingIcon = if (resolvedColor != null) {
+                                        {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(resolvedColor)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -967,6 +1055,7 @@ private fun FileListRow(
                     mimeType = file.mimeType,
                     isMissing = file.isMissing,
                     videoFrameTimestampMs = videoFrameTimestampMs,
+                    lastModified = file.lastModified,
                     modifier = Modifier.size(52.dp)
                 )
                 if (selected) {
@@ -1101,6 +1190,7 @@ private fun FileGridCard(
                     mimeType = file.mimeType,
                     isMissing = file.isMissing,
                     videoFrameTimestampMs = videoFrameTimestampMs,
+                    lastModified = file.lastModified,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (selected) {
@@ -1292,6 +1382,69 @@ private fun FileOverflowMenu(
                 onDismiss()
                 onRemove()
             }
+        )
+    }
+}
+
+@Composable
+private fun TagBarLayoutToggle(
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(
+                if (expanded) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    Color.Transparent
+                }
+            )
+            .border(
+                width = 1.dp,
+                color = if (expanded) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = shape
+            )
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (expanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
+            contentDescription = stringResource(
+                if (expanded) R.string.tag_bar_collapse else R.string.tag_bar_expand
+            ),
+            tint = if (expanded) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun DashedVerticalDivider() {
+    val color = MaterialTheme.colorScheme.outlineVariant
+    Canvas(
+        modifier = Modifier
+            .width(1.5.dp)
+            .height(22.dp)
+    ) {
+        drawLine(
+            color = color,
+            start = Offset(size.width / 2f, 0f),
+            end = Offset(size.width / 2f, size.height),
+            strokeWidth = size.width,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
         )
     }
 }

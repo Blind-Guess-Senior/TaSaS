@@ -24,14 +24,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -46,6 +49,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -311,80 +315,102 @@ fun TagManagerSheet(
                         .weight(1f)
                         .then(trackTouchAtTop)
                         .nestedScroll(listScrollGuard),
-                    contentPadding = PaddingValues(bottom = 24.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    colorGroups.forEachIndexed { idx, group ->
+                    colorGroups.forEach { group ->
                         val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
                         val groupTags = tagsByGroupId[group.id].orEmpty()
                         item(key = "group_header_${group.id}") {
-                            Row(
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(top = 10.dp, bottom = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { editingGroup = group }
-                                    .padding(top = 12.dp, bottom = 4.dp, start = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(groupColor)
-                                    )
-                                    if (showColorGroupNames) {
-                                        Text(
-                                            text = group.name.ifBlank {
-                                                stringResource(R.string.color_group_default_name, idx + 1)
-                                            },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Text(
-                                        text = "${groupTags.size}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            createTagInitialGroupId = group.id
-                                            showCreateTag = true
-                                        },
-                                        modifier = Modifier.size(34.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(
-                                            Icons.Default.Add,
-                                            contentDescription = stringResource(R.string.tag_new),
-                                            modifier = Modifier.size(18.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .height(20.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(groupColor)
                                         )
-                                    }
-                                    IconButton(
-                                        onClick = { editingGroup = group },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            contentDescription = stringResource(R.string.color_group_edit),
-                                            modifier = Modifier.size(18.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .background(groupColor)
                                         )
+                                        if (showColorGroupNames) {
+                                            Text(
+                                                text = group.name.ifBlank { TagColorResolver.toHex(groupColor) },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            shape = CircleShape
+                                        ) {
+                                            Text(
+                                                text = "${groupTags.size}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
-                                    if (!group.isBuiltin) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
-                                            onClick = { onDeleteColorGroup(group.id) },
+                                            onClick = {
+                                                createTagInitialGroupId = group.id
+                                                showCreateTag = true
+                                            },
                                             modifier = Modifier.size(34.dp)
                                         ) {
                                             Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = stringResource(R.string.action_delete),
+                                                Icons.Default.Add,
+                                                contentDescription = stringResource(R.string.tag_new),
                                                 modifier = Modifier.size(18.dp)
                                             )
+                                        }
+                                        IconButton(
+                                            onClick = { editingGroup = group },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = stringResource(R.string.color_group_edit),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        if (!group.isBuiltin) {
+                                            IconButton(
+                                                onClick = { onDeleteColorGroup(group.id) },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = stringResource(R.string.action_delete),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -396,14 +422,38 @@ fun TagManagerSheet(
                                 resolvedColor = groupColor,
                                 groupLabel = null,
                                 onEdit = { editingTag = tag },
-                                onDelete = { onRemoveTagFromWorkspace(tag.id) }
+                                onDelete = { onRemoveTagFromWorkspace(tag.id) },
+                                modifier = Modifier.padding(start = 12.dp)
                             )
                         }
                     }
 
                     if (ungroupedTags.isNotEmpty()) {
-                        item(key = "ungrouped_divider") {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        item(key = "ungrouped_header") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Label,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.tag_ungrouped_section),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${ungroupedTags.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         items(ungroupedTags, key = { it.id }) { tag ->
                             val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
@@ -419,47 +469,106 @@ fun TagManagerSheet(
                 }
             } else {
                 if (colorGroups.isNotEmpty()) {
-                    Row(
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(top = 10.dp, bottom = 8.dp)
                     ) {
-                        colorGroups.forEachIndexed { idx, group ->
-                            val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
-                            if (showColorGroupNames) {
-                                AssistChip(
-                                    onClick = { editingGroup = group },
-                                    leadingIcon = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Palette,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.color_group_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                colorGroups.forEach { group ->
+                                    val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
+                                    if (showColorGroupNames) {
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant,
+                                                    RoundedCornerShape(20.dp)
+                                                )
+                                                .clickable { editingGroup = group }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(groupColor)
+                                                )
+                                                Text(
+                                                    text = group.name.ifBlank { TagColorResolver.toHex(groupColor) },
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    } else {
                                         Box(
                                             modifier = Modifier
-                                                .size(10.dp)
+                                                .size(28.dp)
                                                 .clip(CircleShape)
                                                 .background(groupColor)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            group.name.ifBlank {
-                                                stringResource(R.string.color_group_default_name, idx + 1)
-                                            }
+                                                .clickable { editingGroup = group }
                                         )
                                     }
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(groupColor)
-                                        .clickable { editingGroup = group }
-                                )
+                                }
                             }
                         }
                     }
-                    HorizontalDivider()
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp, start = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Label,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.section_tags),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 if (workspaceTags.isEmpty()) {
@@ -583,9 +692,11 @@ private fun TagSheetRow(
     resolvedColor: Color?,
     groupLabel: String?,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     ListItem(
+        modifier = modifier,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(tag.name) },
         supportingContent = {
@@ -657,89 +768,115 @@ private fun TagEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    colorGroups.forEachIndexed { idx, group ->
-                        val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
-                        val isSelected = selectedGroupId == group.id
-                        if (showColorGroupNames) {
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    if (isSelected) {
-                                        selectedGroupId = null
-                                        selectedColor = TagColorPalette.NO_COLOR
-                                    } else {
-                                        selectedGroupId = group.id
-                                        selectedColor = group.colorArgb
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        group.name.ifBlank {
-                                            stringResource(R.string.color_group_default_name, idx + 1)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Palette,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.color_group_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            colorGroups.forEach { group ->
+                                val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
+                                val isSelected = selectedGroupId == group.id
+                                if (showColorGroupNames) {
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            if (isSelected) {
+                                                selectedGroupId = null
+                                                selectedColor = TagColorPalette.NO_COLOR
+                                            } else {
+                                                selectedGroupId = group.id
+                                                selectedColor = group.colorArgb
+                                            }
+                                        },
+                                        label = {
+                                            Text(group.name.ifBlank { TagColorResolver.toHex(groupColor) })
+                                        },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(groupColor)
+                                            )
                                         }
                                     )
-                                },
-                                leadingIcon = {
+                                } else {
                                     Box(
                                         modifier = Modifier
-                                            .size(10.dp)
+                                            .size(34.dp)
                                             .clip(CircleShape)
                                             .background(groupColor)
-                                    )
-                                }
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(groupColor)
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(
-                                                3.dp,
-                                                MaterialTheme.colorScheme.onSurface,
-                                                CircleShape
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.border(
+                                                        3.dp,
+                                                        MaterialTheme.colorScheme.onSurface,
+                                                        CircleShape
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
                                             )
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .clickable {
+                                            .clickable {
+                                                if (isSelected) {
+                                                    selectedGroupId = null
+                                                    selectedColor = TagColorPalette.NO_COLOR
+                                                } else {
+                                                    selectedGroupId = group.id
+                                                    selectedColor = group.colorArgb
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         if (isSelected) {
-                                            selectedGroupId = null
-                                            selectedColor = TagColorPalette.NO_COLOR
-                                        } else {
-                                            selectedGroupId = group.id
-                                            selectedColor = group.colorArgb
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                         }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    }
                                 }
                             }
-                        }
-                    }
 
-                    IconButton(
-                        onClick = { showCreateGroupDialog = true },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = stringResource(R.string.color_group_new)
-                        )
+                            IconButton(
+                                onClick = { showCreateGroupDialog = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.color_group_new)
+                                )
+                            }
+                        }
                     }
                 }
             }

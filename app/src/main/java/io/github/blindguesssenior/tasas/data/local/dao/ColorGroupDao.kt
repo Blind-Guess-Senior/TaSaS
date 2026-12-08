@@ -13,9 +13,6 @@ interface ColorGroupDao {
     @Query("SELECT * FROM color_groups WHERE workspace_id = :workspaceId ORDER BY is_builtin DESC, sort_order ASC, id ASC")
     fun observeByWorkspace(workspaceId: Long): Flow<List<ColorGroupEntity>>
 
-    @Query("SELECT * FROM color_groups ORDER BY is_builtin DESC, sort_order ASC, id ASC")
-    fun observeAll(): Flow<List<ColorGroupEntity>>
-
     @Query("SELECT * FROM color_groups WHERE workspace_id = :workspaceId ORDER BY is_builtin DESC, sort_order ASC, id ASC")
     suspend fun getByWorkspace(workspaceId: Long): List<ColorGroupEntity>
 
