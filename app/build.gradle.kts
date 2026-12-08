@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -21,13 +23,25 @@ android {
     }
 
     signingConfigs {
-        val keystorePath = System.getenv("TASAS_KEYSTORE_PATH")
+        val signingProps = Properties().apply {
+            val signingFile = rootProject.file("signing.properties")
+            val localFile = rootProject.file("local.properties")
+            when {
+                signingFile.exists() -> signingFile.inputStream().use { load(it) }
+                localFile.exists() -> localFile.inputStream().use { load(it) }
+            }
+        }
+        fun signingValue(envKey: String, propKey: String): String? =
+            System.getenv(envKey)?.takeIf { it.isNotBlank() }
+                ?: signingProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+        val keystorePath = signingValue("TASAS_KEYSTORE_PATH", "keystore.path")
         if (!keystorePath.isNullOrBlank()) {
             create("release") {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("TASAS_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("TASAS_KEY_ALIAS")
-                keyPassword = System.getenv("TASAS_KEY_PASSWORD")
+                storeFile = file(keystorePath.replaceFirst("~", System.getProperty("user.home")))
+                storePassword = signingValue("TASAS_KEYSTORE_PASSWORD", "keystore.password")
+                keyAlias = signingValue("TASAS_KEY_ALIAS", "key.alias")
+                keyPassword = signingValue("TASAS_KEY_PASSWORD", "key.password")
             }
         }
     }

@@ -6,6 +6,8 @@ build/
 
 # Android / Local configuration
 local.properties
+signing.properties
+.env.local
 *.apk
 *.ap_
 *.aab
