@@ -6,13 +6,16 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import io.github.blindguesssenior.tasas.data.local.dao.AutomationDao
 import io.github.blindguesssenior.tasas.data.local.dao.ColorGroupDao
 import io.github.blindguesssenior.tasas.data.local.dao.FileDao
 import io.github.blindguesssenior.tasas.data.local.dao.TagDao
 import io.github.blindguesssenior.tasas.data.local.dao.WorkspaceDao
+import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 import io.github.blindguesssenior.tasas.data.local.entity.ColorGroupEntity
 import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
@@ -26,9 +29,11 @@ import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
         TagEntity::class,
         WorkspaceTagEntity::class,
         WorkspaceFileTagEntity::class,
-        ColorGroupEntity::class
+        ColorGroupEntity::class,
+        WatchedFolderEntity::class,
+        AutoTagRuleEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class TaSaSDatabase : RoomDatabase() {
@@ -36,6 +41,7 @@ abstract class TaSaSDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun fileDao(): FileDao
     abstract fun colorGroupDao(): ColorGroupDao
+    abstract fun automationDao(): AutomationDao
 
     companion object {
         const val DB_NAME = "tasas.db"
@@ -73,13 +79,57 @@ abstract class TaSaSDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `watched_folders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `workspace_id` INTEGER NOT NULL,
+                        `folder_path` TEXT NOT NULL,
+                        `recursive` INTEGER NOT NULL DEFAULT 1,
+                        `enabled` INTEGER NOT NULL DEFAULT 1,
+                        `last_synced_at` INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_watched_folders_workspace_id_folder_path` ON `watched_folders` (`workspace_id`, `folder_path`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_watched_folders_workspace_id` ON `watched_folders` (`workspace_id`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `auto_tag_rules` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `workspace_id` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `is_script` INTEGER NOT NULL DEFAULT 0,
+                        `match_field` TEXT NOT NULL DEFAULT 'EXT',
+                        `match_pattern` TEXT NOT NULL DEFAULT '',
+                        `tag_names` TEXT NOT NULL DEFAULT '',
+                        `script_body` TEXT NOT NULL DEFAULT '',
+                        `enabled` INTEGER NOT NULL DEFAULT 1,
+                        `sort_order` INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_auto_tag_rules_workspace_id` ON `auto_tag_rules` (`workspace_id`)"
+                )
+            }
+        }
+
         fun create(context: Context): TaSaSDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 TaSaSDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }
