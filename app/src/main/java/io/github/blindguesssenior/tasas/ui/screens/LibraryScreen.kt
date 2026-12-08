@@ -88,10 +88,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
+import io.github.blindguesssenior.tasas.data.repository.TagDisplayMode
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
 import io.github.blindguesssenior.tasas.ui.components.AddToWorkspaceDialog
@@ -100,6 +102,7 @@ import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
 import io.github.blindguesssenior.tasas.ui.components.SingleFileTagSheet
 import io.github.blindguesssenior.tasas.ui.components.TagManagerSheet
 import io.github.blindguesssenior.tasas.ui.components.WorkspaceSheet
+import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.ui.viewmodel.LibraryUiState
 import io.github.blindguesssenior.tasas.util.FileActions
 import io.github.blindguesssenior.tasas.util.MimeUtils
@@ -129,9 +132,12 @@ fun LibraryScreen(
     onSetSortOrder: (SortOrder) -> Unit,
     onRemoveFiles: (Collection<Long>) -> Unit,
     onAddFilesToWorkspace: (Long, Collection<Long>) -> Unit,
-    onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
-    onUpdateTag: (Long, String, Int) -> Unit,
+    onCreateOrAttachTag: (String, Int?, Long?, (Long) -> Unit) -> Unit,
+    onUpdateTag: (Long, String, Int, Long?) -> Unit,
     onRemoveTagFromWorkspace: (Long) -> Unit,
+    onSetTagDisplayMode: (TagDisplayMode) -> Unit,
+    onCreateColorGroup: (String, Int, Int, (Long) -> Unit) -> Unit,
+    onDeleteColorGroup: (Long) -> Unit,
     onSetFileTags: (Long, List<Long>, Map<Long, Long?>) -> Unit,
     onBatchApplyTagChanges: (Collection<Long>, Collection<Long>, Collection<Long>) -> Unit,
     onDismissKeepAndroidOpen: () -> Unit
@@ -139,6 +145,9 @@ fun LibraryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val colorScheme = MaterialTheme.colorScheme
+    val groupsById = remember(state.colorGroups) { state.colorGroups.associateBy { it.id } }
+    val wallpaperColors = state.preferences.wallpaperTagColors
 
     var showWorkspaceSheet by remember { mutableStateOf(false) }
     var showTagManagerSheet by remember { mutableStateOf(false) }
@@ -571,17 +580,20 @@ fun LibraryScreen(
 
                     state.workspaceTags.forEach { tag ->
                         val selected = tag.id in state.filter.selectedTagIds
+                        val resolvedColor = TagColorResolver.resolveTagColor(
+                            tag, groupsById, wallpaperColors, colorScheme
+                        )
                         FilterChip(
                             selected = selected,
                             onClick = { onToggleFilterTag(tag.id) },
                             label = { Text("${tag.name} (${tag.fileCount})") },
-                            leadingIcon = if (tag.colorArgb != 0) {
+                            leadingIcon = if (resolvedColor != null) {
                                 {
                                     Box(
                                         modifier = Modifier
                                             .size(10.dp)
                                             .clip(CircleShape)
-                                            .background(Color(tag.colorArgb))
+                                            .background(resolvedColor)
                                     )
                                 }
                             } else {
@@ -673,6 +685,8 @@ fun LibraryScreen(
                             FileListRow(
                                 file = file,
                                 videoFrameTimestampMs = activeFrameTs,
+                                groupsById = groupsById,
+                                wallpaperTagColors = wallpaperColors,
                                 selected = file.id in state.selectedFileIds,
                                 inSelectionMode = inSelectionMode,
                                 tapAction = tapAction,
@@ -736,6 +750,8 @@ fun LibraryScreen(
                             FileGridCard(
                                 file = file,
                                 videoFrameTimestampMs = activeFrameTs,
+                                groupsById = groupsById,
+                                wallpaperTagColors = wallpaperColors,
                                 selected = file.id in state.selectedFileIds,
                                 tapAction = tapAction,
                                 onClick = {
@@ -796,10 +812,16 @@ fun LibraryScreen(
         TagManagerSheet(
             workspaceName = state.activeWorkspace?.name.orEmpty(),
             workspaceTags = state.workspaceTags,
+            colorGroups = state.colorGroups,
+            tagDisplayMode = state.preferences.tagDisplayMode,
+            wallpaperTagColors = wallpaperColors,
             onDismiss = { showTagManagerSheet = false },
-            onCreateTag = { name, color -> onCreateOrAttachTag(name, color) {} },
+            onSetDisplayMode = onSetTagDisplayMode,
+            onCreateTag = { name, color, groupId -> onCreateOrAttachTag(name, color, groupId) {} },
             onUpdateTag = onUpdateTag,
-            onRemoveTagFromWorkspace = onRemoveTagFromWorkspace
+            onRemoveTagFromWorkspace = onRemoveTagFromWorkspace,
+            onCreateColorGroup = onCreateColorGroup,
+            onDeleteColorGroup = onDeleteColorGroup
         )
     }
 
@@ -808,6 +830,8 @@ fun LibraryScreen(
             file = file,
             workspaceTags = state.workspaceTags,
             allGlobalTags = state.allGlobalTags,
+            colorGroups = state.colorGroups,
+            wallpaperTagColors = wallpaperColors,
             onDismiss = { taggingFileId = null },
             onCreateOrAttachTag = onCreateOrAttachTag,
             onCommitChanges = { tagIds, timestamps -> onSetFileTags(file.id, tagIds, timestamps) }
@@ -819,6 +843,8 @@ fun LibraryScreen(
         BatchTagSheet(
             selectedCount = batchIds.size,
             workspaceTags = state.workspaceTags,
+            colorGroups = state.colorGroups,
+            wallpaperTagColors = wallpaperColors,
             onDismiss = { showBatchTagSheet = false },
             onCreateOrAttachTag = onCreateOrAttachTag,
             onCommitBatch = { toAdd, toRemove ->
@@ -842,6 +868,8 @@ fun LibraryScreen(
 private fun FileListRow(
     file: FileItem,
     videoFrameTimestampMs: Long?,
+    groupsById: Map<Long, ColorGroupItem>,
+    wallpaperTagColors: Boolean,
     selected: Boolean,
     inSelectionMode: Boolean,
     tapAction: FileTapAction,
@@ -908,7 +936,11 @@ private fun FileListRow(
                     }
                 )
                 if (file.tags.isNotEmpty()) {
-                    TagPillsRow(tags = file.tags)
+                    TagPillsRow(
+                        tags = file.tags,
+                        groupsById = groupsById,
+                        wallpaperTagColors = wallpaperTagColors
+                    )
                 }
             }
         },
@@ -962,6 +994,8 @@ private fun FileListRow(
 private fun FileGridCard(
     file: FileItem,
     videoFrameTimestampMs: Long?,
+    groupsById: Map<Long, ColorGroupItem>,
+    wallpaperTagColors: Boolean,
     selected: Boolean,
     tapAction: FileTapAction,
     onClick: () -> Unit,
@@ -1070,26 +1104,37 @@ private fun FileGridCard(
             }
             if (file.tags.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
-                TagPillsRow(tags = file.tags)
+                TagPillsRow(
+                    tags = file.tags,
+                    groupsById = groupsById,
+                    wallpaperTagColors = wallpaperTagColors
+                )
             }
         }
     }
 }
 
 @Composable
-fun TagPillsRow(tags: List<TagItem>) {
+fun TagPillsRow(
+    tags: List<TagItem>,
+    groupsById: Map<Long, ColorGroupItem> = emptyMap(),
+    wallpaperTagColors: Boolean = false
+) {
+    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         tags.forEach { tag ->
-            val hasColor = tag.colorArgb != 0
+            val resolvedColor = TagColorResolver.resolveTagColor(
+                tag, groupsById, wallpaperTagColors, colorScheme
+            )
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .background(
-                        if (hasColor) {
-                            Color(tag.colorArgb).copy(alpha = 0.16f)
+                        if (resolvedColor != null) {
+                            resolvedColor.copy(alpha = 0.16f)
                         } else {
                             MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
                         }
@@ -1098,12 +1143,12 @@ fun TagPillsRow(tags: List<TagItem>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (hasColor) {
+                if (resolvedColor != null) {
                     Box(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(Color(tag.colorArgb))
+                            .background(resolvedColor)
                     )
                 }
                 Text(

@@ -83,6 +83,17 @@
     <string name="tag_new">新建标签</string>
     <string name="tag_edit">编辑标签</string>
     <string name="tag_no_color">无颜色</string>
+    <string name="tag_custom_color">自选颜色</string>
+    <string name="tag_display_name">按名称</string>
+    <string name="tag_display_color_sort">按颜色排序</string>
+    <string name="tag_display_color_group">按颜色分组</string>
+    <string name="color_picker_hue">色相</string>
+    <string name="color_picker_saturation">饱和度</string>
+    <string name="color_picker_value">明度</string>
+    <string name="color_group_title">标签组</string>
+    <string name="color_group_new">新建分组</string>
+    <string name="color_group_name_label">分组名称</string>
+    <string name="settings_wallpaper_tag_colors">标签使用壁纸取色</string>
     <string name="video_frame_section_title">视频帧标记</string>
     <string name="video_frame_picker_title">绑定视频帧 · %1$s</string>
     <string name="video_frame_bind">绑定到此帧</string>

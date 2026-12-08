@@ -148,6 +148,9 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onCreateOrAttachTag = viewModel::createTagInActiveWorkspace,
                                 onUpdateTag = viewModel::updateTag,
                                 onRemoveTagFromWorkspace = viewModel::removeTagFromActiveWorkspace,
+                                onSetTagDisplayMode = viewModel::setTagDisplayMode,
+                                onCreateColorGroup = viewModel::createColorGroup,
+                                onDeleteColorGroup = viewModel::deleteColorGroup,
                                 onSetFileTags = viewModel::setFileTags,
                                 onBatchApplyTagChanges = viewModel::batchApplyTagChanges,
                                 onDismissKeepAndroidOpen = viewModel::dismissKeepAndroidOpen
@@ -190,11 +193,14 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 searchState = searchState,
                                 workspaceTags = libraryState.workspaceTags,
                                 allGlobalTags = libraryState.allGlobalTags,
+                                colorGroups = libraryState.colorGroups,
+                                wallpaperTagColors = preferences.wallpaperTagColors,
                                 hits = searchHits,
                                 alwaysAskOpenWith = preferences.alwaysAskOpenWith,
                                 onNavigateBack = { navController.popBackStack() },
                                 onQueryChange = viewModel::updateSearchScreenQuery,
                                 onToggleTag = viewModel::toggleSearchScreenTag,
+                                onToggleColorKey = viewModel::toggleSearchColorKey,
                                 onToggleMode = viewModel::toggleSearchScreenMode,
                                 onToggleAllWorkspaces = viewModel::toggleSearchAllWorkspaces
                             )
@@ -206,6 +212,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onNavigateBack = { navController.popBackStack() },
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetDynamicColor = viewModel::setDynamicColor,
+                                onSetWallpaperTagColors = viewModel::setWallpaperTagColors,
                                 onSetFileTapAction = viewModel::setFileTapAction,
                                 onSetAlwaysAskOpenWith = viewModel::setAlwaysAskOpenWith,
                                 onExportBackup = viewModel::exportDatabaseBackup,

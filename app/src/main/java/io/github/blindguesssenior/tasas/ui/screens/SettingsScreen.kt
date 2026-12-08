@@ -55,6 +55,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
+    onSetWallpaperTagColors: (Boolean) -> Unit,
     onSetFileTapAction: (FileTapAction) -> Unit,
     onSetAlwaysAskOpenWith: (Boolean) -> Unit,
     onExportBackup: (Uri) -> Unit,
@@ -125,6 +126,15 @@ fun SettingsScreen(
                     }
                 )
             }
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_wallpaper_tag_colors)) },
+                trailingContent = {
+                    Switch(
+                        checked = preferences.wallpaperTagColors,
+                        onCheckedChange = onSetWallpaperTagColors
+                    )
+                }
+            )
 
             HorizontalDivider()
             SectionHeader(stringResource(R.string.settings_section_interaction))

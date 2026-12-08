@@ -63,10 +63,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
+import io.github.blindguesssenior.tasas.data.repository.TagDisplayMode
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.util.MimeUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,10 +197,14 @@ fun SingleFileTagSheet(
     file: FileItem,
     workspaceTags: List<TagItem>,
     allGlobalTags: List<TagItem>,
+    colorGroups: List<ColorGroupItem>,
+    wallpaperTagColors: Boolean,
     onDismiss: () -> Unit,
-    onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
+    onCreateOrAttachTag: (String, Int?, Long?, (Long) -> Unit) -> Unit,
     onCommitChanges: (List<Long>, Map<Long, Long?>) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
     val initialIds = remember(file.id) { file.tags.map { it.id } }
     val initialTimestamps = remember(file.id) { file.tags.associate { it.id to it.timestampMs } }
 
@@ -271,7 +278,7 @@ fun SingleFileTagSheet(
             val submitNewTag = {
                 val name = newTagName.trim()
                 if (name.isNotEmpty()) {
-                    onCreateOrAttachTag(name, null) { tagId ->
+                    onCreateOrAttachTag(name, null, null) { tagId ->
                         selectedIds = (selectedIds + tagId).distinct()
                     }
                     newTagName = ""
@@ -311,7 +318,7 @@ fun SingleFileTagSheet(
                     suggestions.forEach { tag ->
                         AssistChip(
                             onClick = {
-                                onCreateOrAttachTag(tag.name, tag.colorArgb) { tagId ->
+                                onCreateOrAttachTag(tag.name, tag.colorArgb, tag.colorGroupId) { tagId ->
                                     selectedIds = (selectedIds + tagId).distinct()
                                 }
                                 newTagName = ""
@@ -337,6 +344,7 @@ fun SingleFileTagSheet(
                 ) {
                     workspaceTags.forEach { tag ->
                         val checked = tag.id in selectedIds
+                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
                         FilterChip(
                             selected = checked,
                             onClick = {
@@ -347,13 +355,13 @@ fun SingleFileTagSheet(
                                 }
                             },
                             label = { Text(tag.name) },
-                            leadingIcon = if (tag.colorArgb != 0) {
+                            leadingIcon = if (resolved != null) {
                                 {
                                     Box(
                                         modifier = Modifier
                                             .size(10.dp)
                                             .clip(CircleShape)
-                                            .background(Color(tag.colorArgb))
+                                            .background(resolved)
                                     )
                                 }
                             } else {
@@ -559,10 +567,14 @@ fun SingleFileTagSheet(
 fun BatchTagSheet(
     selectedCount: Int,
     workspaceTags: List<TagItem>,
+    colorGroups: List<ColorGroupItem>,
+    wallpaperTagColors: Boolean,
     onDismiss: () -> Unit,
-    onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
+    onCreateOrAttachTag: (String, Int?, Long?, (Long) -> Unit) -> Unit,
     onCommitBatch: (Set<Long>, Set<Long>) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
     var newTagName by remember { mutableStateOf("") }
     var tagsToAdd by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var tagsToRemove by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -602,7 +614,7 @@ fun BatchTagSheet(
             val submitBatchTag = {
                 val name = newTagName.trim()
                 if (name.isNotEmpty()) {
-                    onCreateOrAttachTag(name, null) { tagId ->
+                    onCreateOrAttachTag(name, null, null) { tagId ->
                         tagsToAdd = tagsToAdd + tagId
                         tagsToRemove = tagsToRemove - tagId
                     }
@@ -639,15 +651,16 @@ fun BatchTagSheet(
                 items(workspaceTags, key = { it.id }) { tag ->
                     val willAdd = tag.id in tagsToAdd
                     val willRemove = tag.id in tagsToRemove
+                    val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
                     ListItem(
                         headlineContent = { Text(tag.name) },
-                        leadingContent = if (tag.colorArgb != 0) {
+                        leadingContent = if (resolved != null) {
                             {
                                 Box(
                                     modifier = Modifier
                                         .size(14.dp)
                                         .clip(CircleShape)
-                                        .background(Color(tag.colorArgb))
+                                        .background(resolved)
                                 )
                             }
                         } else {
@@ -694,11 +707,20 @@ fun BatchTagSheet(
 fun TagManagerSheet(
     workspaceName: String,
     workspaceTags: List<TagItem>,
+    colorGroups: List<ColorGroupItem>,
+    tagDisplayMode: TagDisplayMode,
+    wallpaperTagColors: Boolean,
     onDismiss: () -> Unit,
-    onCreateTag: (String, Int) -> Unit,
-    onUpdateTag: (Long, String, Int) -> Unit,
-    onRemoveTagFromWorkspace: (Long) -> Unit
+    onSetDisplayMode: (TagDisplayMode) -> Unit,
+    onCreateTag: (String, Int, Long?) -> Unit,
+    onUpdateTag: (Long, String, Int, Long?) -> Unit,
+    onRemoveTagFromWorkspace: (Long) -> Unit,
+    onCreateColorGroup: (String, Int, Int, (Long) -> Unit) -> Unit,
+    onDeleteColorGroup: (Long) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
+
     var editingTag by remember { mutableStateOf<TagItem?>(null) }
     var showCreate by remember { mutableStateOf(false) }
 
@@ -724,6 +746,34 @@ fun TagManagerSheet(
                     Text(stringResource(R.string.tag_new))
                 }
             }
+
+            // Sort / Group mode selector (#29)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TagDisplayMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = tagDisplayMode == mode,
+                        onClick = { onSetDisplayMode(mode) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (mode) {
+                                        TagDisplayMode.NAME -> R.string.tag_display_name
+                                        TagDisplayMode.COLOR_SORT -> R.string.tag_display_color_sort
+                                        TagDisplayMode.COLOR_GROUP -> R.string.tag_display_color_group
+                                    }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+
             HorizontalDivider()
 
             if (workspaceTags.isEmpty()) {
@@ -733,19 +783,104 @@ fun TagManagerSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
+            } else if (tagDisplayMode == TagDisplayMode.COLOR_GROUP) {
+                val noColorLabel = stringResource(R.string.tag_no_color)
+                val grouped = remember(workspaceTags, groupsById, wallpaperTagColors, colorScheme, noColorLabel) {
+                    val buckets = linkedMapOf<String, Triple<String, Color?, MutableList<TagItem>>>()
+                    for (tag in workspaceTags) {
+                        val key = TagColorResolver.colorBucketKey(tag, groupsById, wallpaperTagColors) ?: "__none__"
+                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                        val group = tag.colorGroupId?.let { groupsById[it] }
+                        val header = when {
+                            key == "__none__" -> noColorLabel
+                            group != null -> group.name
+                            resolved != null -> TagColorResolver.toHex(resolved)
+                            else -> noColorLabel
+                        }
+                        buckets.getOrPut(key) { Triple(header, resolved, mutableListOf()) }.third.add(tag)
+                    }
+                    buckets.entries.toList()
+                }
+
+                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    grouped.forEach { (key, triple) ->
+                        val (headerTitle, headerColor, tagsInGroup) = triple
+                        item(key = "header_$key") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp, bottom = 4.dp, start = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (headerColor != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(headerColor)
+                                    )
+                                }
+                                Text(
+                                    text = headerTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        items(tagsInGroup, key = { it.id }) { tag ->
+                            val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                            ListItem(
+                                headlineContent = { Text(tag.name) },
+                                supportingContent = { Text(stringResource(R.string.workspace_file_count, tag.fileCount)) },
+                                leadingContent = if (resolved != null) {
+                                    {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .background(resolved)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                trailingContent = {
+                                    Row {
+                                        IconButton(onClick = { editingTag = tag }) {
+                                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit))
+                                        }
+                                        IconButton(onClick = { onRemoveTagFromWorkspace(tag.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     items(workspaceTags, key = { it.id }) { tag ->
+                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                        val groupName = tag.colorGroupId?.let { groupsById[it]?.name }
                         ListItem(
                             headlineContent = { Text(tag.name) },
-                            supportingContent = { Text(stringResource(R.string.workspace_file_count, tag.fileCount)) },
-                            leadingContent = if (tag.colorArgb != 0) {
+                            supportingContent = {
+                                Text(
+                                    buildString {
+                                        append(stringResource(R.string.workspace_file_count, tag.fileCount))
+                                        if (groupName != null) append(" · $groupName")
+                                    }
+                                )
+                            },
+                            leadingContent = if (resolved != null) {
                                 {
                                     Box(
                                         modifier = Modifier
                                             .size(16.dp)
                                             .clip(CircleShape)
-                                            .background(Color(tag.colorArgb))
+                                            .background(resolved)
                                     )
                                 }
                             } else {
@@ -774,9 +909,14 @@ fun TagManagerSheet(
             title = stringResource(R.string.tag_new),
             initialName = "",
             initialColor = TagColorPalette.NO_COLOR,
+            initialGroupId = null,
+            colorGroups = colorGroups,
+            wallpaperTagColors = wallpaperTagColors,
+            onCreateColorGroup = onCreateColorGroup,
+            onDeleteColorGroup = onDeleteColorGroup,
             onDismiss = { showCreate = false },
-            onConfirm = { name, color ->
-                onCreateTag(name, color)
+            onConfirm = { name, color, groupId ->
+                onCreateTag(name, color, groupId)
                 showCreate = false
             }
         )
@@ -787,9 +927,14 @@ fun TagManagerSheet(
             title = stringResource(R.string.tag_edit),
             initialName = tag.name,
             initialColor = tag.colorArgb,
+            initialGroupId = tag.colorGroupId,
+            colorGroups = colorGroups,
+            wallpaperTagColors = wallpaperTagColors,
+            onCreateColorGroup = onCreateColorGroup,
+            onDeleteColorGroup = onDeleteColorGroup,
             onDismiss = { editingTag = null },
-            onConfirm = { name, color ->
-                onUpdateTag(tag.id, name, color)
+            onConfirm = { name, color, groupId ->
+                onUpdateTag(tag.id, name, color, groupId)
                 editingTag = null
             }
         )
@@ -869,17 +1014,29 @@ private fun TagEditDialog(
     title: String,
     initialName: String,
     initialColor: Int,
+    initialGroupId: Long?,
+    colorGroups: List<ColorGroupItem>,
+    wallpaperTagColors: Boolean,
+    onCreateColorGroup: (String, Int, Int, (Long) -> Unit) -> Unit,
+    onDeleteColorGroup: (Long) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (String, Int) -> Unit
+    onConfirm: (String, Int, Long?) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var name by remember { mutableStateOf(initialName) }
     var selectedColor by remember { mutableIntStateOf(initialColor) }
+    var selectedGroupId by remember { mutableStateOf(initialGroupId) }
+    var showCustomPicker by remember { mutableStateOf(false) }
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -887,6 +1044,25 @@ private fun TagEditDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                // Named Color Groups (mandatory for color in wallpaper mode; optional in custom mode)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.color_group_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { showCreateGroupDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text(stringResource(R.string.color_group_new))
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -894,42 +1070,101 @@ private fun TagEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val noColorSelected = selectedColor == TagColorPalette.NO_COLOR
                     FilterChip(
-                        selected = noColorSelected,
-                        onClick = { selectedColor = TagColorPalette.NO_COLOR },
+                        selected = selectedGroupId == null && (wallpaperTagColors || selectedColor == TagColorPalette.NO_COLOR),
+                        onClick = {
+                            selectedGroupId = null
+                            selectedColor = TagColorPalette.NO_COLOR
+                            showCustomPicker = false
+                        },
                         label = { Text(stringResource(R.string.tag_no_color)) }
                     )
-                    TagColorPalette.colors.forEach { argb ->
-                        val isSelected = argb == selectedColor
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color(argb))
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            3.dp,
-                                            MaterialTheme.colorScheme.onSurface,
-                                            CircleShape
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { selectedColor = argb },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
+
+                    colorGroups.forEach { group ->
+                        val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
+                        FilterChip(
+                            selected = selectedGroupId == group.id,
+                            onClick = {
+                                selectedGroupId = group.id
+                                selectedColor = group.colorArgb
+                                showCustomPicker = false
+                            },
+                            label = { Text(group.name) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(groupColor)
                                 )
                             }
+                        )
+                    }
+                }
+
+                // Preset swatches + Custom HSV Color Picker (#28) when not in wallpaper-only mode
+                if (!wallpaperTagColors) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TagColorPalette.colors.forEach { argb ->
+                            val isSelected = selectedGroupId == null && argb == selectedColor && !showCustomPicker
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                3.dp,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                CircleShape
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable {
+                                        selectedGroupId = null
+                                        selectedColor = argb
+                                        showCustomPicker = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
+
+                        FilterChip(
+                            selected = showCustomPicker,
+                            onClick = {
+                                selectedGroupId = null
+                                showCustomPicker = !showCustomPicker
+                            },
+                            label = { Text(stringResource(R.string.tag_custom_color)) }
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showCustomPicker) {
+                        HsvColorPicker(
+                            initialArgb = selectedColor,
+                            onColorChanged = { argb ->
+                                selectedGroupId = null
+                                selectedColor = argb
+                            }
+                        )
                     }
                 }
             }
@@ -937,7 +1172,159 @@ private fun TagEditDialog(
         confirmButton = {
             TextButton(
                 enabled = name.trim().isNotEmpty(),
-                onClick = { onConfirm(name.trim(), selectedColor) }
+                onClick = { onConfirm(name.trim(), selectedColor, selectedGroupId) }
+            ) { Text(stringResource(R.string.action_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
+
+    if (showCreateGroupDialog) {
+        CreateColorGroupDialog(
+            wallpaperTagColors = wallpaperTagColors,
+            onDismiss = { showCreateGroupDialog = false },
+            onConfirm = { groupName, argb, slot ->
+                onCreateColorGroup(groupName, argb, slot) { newGroupId ->
+                    selectedGroupId = newGroupId
+                    selectedColor = argb
+                }
+                showCreateGroupDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun CreateColorGroupDialog(
+    wallpaperTagColors: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Int, Int) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var groupName by remember { mutableStateOf("") }
+    var selectedSlot by remember { mutableIntStateOf(0) }
+    var selectedArgb by remember { mutableIntStateOf(TagColorPalette.colors.first()) }
+    var showCustomPicker by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.color_group_new)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { groupName = it },
+                    label = { Text(stringResource(R.string.color_group_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (wallpaperTagColors) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        for (slot in 0 until TagColorResolver.WALLPAPER_SLOT_COUNT) {
+                            val slotColor = TagColorResolver.wallpaperSlotColor(slot, colorScheme)
+                            val isSelected = slot == selectedSlot
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(slotColor)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                3.dp,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                CircleShape
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable { selectedSlot = slot },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TagColorPalette.colors.forEach { argb ->
+                            val isSelected = argb == selectedArgb && !showCustomPicker
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                3.dp,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                CircleShape
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable {
+                                        selectedArgb = argb
+                                        showCustomPicker = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        FilterChip(
+                            selected = showCustomPicker,
+                            onClick = { showCustomPicker = !showCustomPicker },
+                            label = { Text(stringResource(R.string.tag_custom_color)) }
+                        )
+                    }
+                    AnimatedVisibility(visible = showCustomPicker) {
+                        HsvColorPicker(
+                            initialArgb = selectedArgb,
+                            onColorChanged = { selectedArgb = it }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = groupName.trim().isNotEmpty(),
+                onClick = {
+                    val argb = if (wallpaperTagColors) TagColorPalette.NO_COLOR else selectedArgb
+                    onConfirm(groupName.trim(), argb, selectedSlot)
+                }
             ) { Text(stringResource(R.string.action_confirm)) }
         },
         dismissButton = {
