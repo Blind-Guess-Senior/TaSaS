@@ -209,6 +209,68 @@ fun LibraryScreen(
 
                     HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
 
+                    Text(
+                        text = stringResource(R.string.drawer_workspaces),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                    )
+
+                    state.workspaces.forEach { ws ->
+                        NavigationDrawerItem(
+                            label = {
+                                Text(
+                                    ws.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            badge = {
+                                Text(
+                                    text = "${ws.fileCount}",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
+                            icon = {
+                                Icon(
+                                    Icons.Default.Folder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            selected = ws.id == state.activeWorkspace?.id,
+                            onClick = {
+                                onSelectWorkspace(ws.id)
+                                scope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .height(48.dp)
+                        )
+                    }
+
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.drawer_manage_workspaces), style = MaterialTheme.typography.bodyLarge) },
+                        icon = {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showWorkspaceSheet = true
+                        },
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(48.dp)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
                     NavigationDrawerItem(
                         label = { Text(stringResource(R.string.drawer_manage_tags), style = MaterialTheme.typography.bodyLarge) },
                         badge = {
@@ -288,68 +350,6 @@ fun LibraryScreen(
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
                             .height(50.dp)
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                    Text(
-                        text = stringResource(R.string.drawer_workspaces),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
-                    )
-
-                    state.workspaces.forEach { ws ->
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    ws.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            badge = {
-                                Text(
-                                    text = "${ws.fileCount}",
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            },
-                            icon = {
-                                Icon(
-                                    Icons.Default.Folder,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            selected = ws.id == state.activeWorkspace?.id,
-                            onClick = {
-                                onSelectWorkspace(ws.id)
-                                scope.launch { drawerState.close() }
-                            },
-                            modifier = Modifier
-                                .padding(NavigationDrawerItemDefaults.ItemPadding)
-                                .height(48.dp)
-                        )
-                    }
-
-                    NavigationDrawerItem(
-                        label = { Text(stringResource(R.string.drawer_manage_workspaces), style = MaterialTheme.typography.bodyLarge) },
-                        icon = {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            showWorkspaceSheet = true
-                        },
-                        modifier = Modifier
-                            .padding(NavigationDrawerItemDefaults.ItemPadding)
-                            .height(48.dp)
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
