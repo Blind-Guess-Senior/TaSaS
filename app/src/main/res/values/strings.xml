@@ -203,4 +203,13 @@
     <string name="msg_rules_applied_count">Tagged %1$d files</string>
     <string name="msg_rules_applied_none">No matching files</string>
     <string name="msg_operation_failed">Operation failed</string>
+
+    <!-- Errors -->
+    <string name="err_backup_export_open_failed">Could not open destination for backup export</string>
+    <string name="err_backup_read_failed">Could not read backup file</string>
+    <string name="err_backup_invalid_file">Invalid SQLite backup file</string>
+    <string name="err_backup_invalid_header">File is not a valid SQLite 3 database</string>
+    <string name="err_backup_integrity_failed">SQLite integrity check failed</string>
+    <string name="err_backup_unsupported_version">Unsupported backup schema version (v%1$d, max v%2$d)</string>
+    <string name="err_backup_missing_tables">Incompatible backup file (missing tables: %1$s)</string>
 </resources>

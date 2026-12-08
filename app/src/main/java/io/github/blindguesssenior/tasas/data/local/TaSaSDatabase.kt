@@ -31,7 +31,7 @@ import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
         WatchedFolderEntity::class,
         AutoTagRuleEntity::class
     ],
-    version = 3,
+    version = TaSaSDatabase.SCHEMA_VERSION,
     exportSchema = true
 )
 abstract class TaSaSDatabase : RoomDatabase() {
@@ -43,6 +43,7 @@ abstract class TaSaSDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "tasas.db"
+        const val SCHEMA_VERSION = 3
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -96,18 +97,15 @@ abstract class TaSaSDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     """
-                    INSERT OR IGNORE INTO `tags_new` (`workspace_id`, `name`, `color_argb`, `created_at`, `updated_at`, `color_group_id`)
-                    SELECT wt.`workspace_id`, t.`name`, t.`color_argb`, t.`created_at`, t.`created_at`, NULL
-                    FROM `workspace_tags` wt
-                    INNER JOIN `tags` t ON t.`id` = wt.`tag_id`
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    INSERT OR IGNORE INTO `tags_new` (`workspace_id`, `name`, `color_argb`, `created_at`, `updated_at`, `color_group_id`)
-                    SELECT DISTINCT wft.`workspace_id`, t.`name`, t.`color_argb`, t.`created_at`, t.`created_at`, NULL
-                    FROM `workspace_file_tags` wft
-                    INNER JOIN `tags` t ON t.`id` = wft.`tag_id`
+                    INSERT INTO `tags_new` (`workspace_id`, `name`, `color_argb`, `created_at`, `updated_at`, `color_group_id`)
+                    SELECT src.`workspace_id`, t.`name`, t.`color_argb`, t.`created_at`, t.`created_at`, NULL
+                    FROM (
+                        SELECT `workspace_id`, `tag_id` FROM `workspace_tags`
+                        UNION
+                        SELECT `workspace_id`, `tag_id` FROM `workspace_file_tags`
+                    ) src
+                    INNER JOIN `tags` t ON t.`id` = src.`tag_id`
+                    GROUP BY src.`workspace_id`, t.`name` COLLATE NOCASE
                     """.trimIndent()
                 )
 
@@ -118,8 +116,8 @@ abstract class TaSaSDatabase : RoomDatabase() {
                         `workspace_id` INTEGER NOT NULL,
                         `file_id` INTEGER NOT NULL,
                         `tag_id` INTEGER NOT NULL,
-                        `sort_order` INTEGER NOT NULL DEFAULT 0,
                         `tagged_at` INTEGER NOT NULL,
+                        `sort_order` INTEGER NOT NULL DEFAULT 0,
                         `timestamp_ms` INTEGER DEFAULT NULL,
                         PRIMARY KEY(`workspace_id`, `file_id`, `tag_id`),
                         FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
@@ -130,8 +128,8 @@ abstract class TaSaSDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     """
-                    INSERT OR IGNORE INTO `workspace_file_tags_new` (`workspace_id`, `file_id`, `tag_id`, `sort_order`, `tagged_at`, `timestamp_ms`)
-                    SELECT wft.`workspace_id`, wft.`file_id`, tn.`id`, wft.`sort_order`, wft.`tagged_at`, wft.`timestamp_ms`
+                    INSERT OR IGNORE INTO `workspace_file_tags_new` (`workspace_id`, `file_id`, `tag_id`, `tagged_at`, `sort_order`, `timestamp_ms`)
+                    SELECT wft.`workspace_id`, wft.`file_id`, tn.`id`, wft.`tagged_at`, wft.`sort_order`, wft.`timestamp_ms`
                     FROM `workspace_file_tags` wft
                     INNER JOIN `tags` old_t ON old_t.`id` = wft.`tag_id`
                     INNER JOIN `tags_new` tn ON tn.`workspace_id` = wft.`workspace_id` AND tn.`name` = old_t.`name` COLLATE NOCASE
@@ -147,9 +145,10 @@ abstract class TaSaSDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_workspace_id_name` ON `tags` (`workspace_id`, `name`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_workspace_id` ON `tags` (`workspace_id`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_color_group_id` ON `tags` (`color_group_id`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_file_id` ON `workspace_file_tags` (`file_id`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_tag_id` ON `workspace_file_tags` (`tag_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_workspace_id_file_id` ON `workspace_file_tags` (`workspace_id`, `file_id`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_workspace_id_tag_id` ON `workspace_file_tags` (`workspace_id`, `tag_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_tag_id` ON `workspace_file_tags` (`tag_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_file_id` ON `workspace_file_tags` (`file_id`)")
 
                 // 4) Watched folders & workspace-scoped auto-tag rules
                 db.execSQL(

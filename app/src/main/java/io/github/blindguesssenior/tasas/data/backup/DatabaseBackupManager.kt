@@ -3,8 +3,12 @@ package io.github.blindguesssenior.tasas.data.backup
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import io.github.blindguesssenior.tasas.util.LocalizedMessageException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -19,72 +23,110 @@ class DatabaseBackupManager(
     private val databaseProvider: () -> TaSaSDatabase,
     private val onDatabaseReplaced: () -> Unit
 ) {
+    private val lock = Mutex()
+
+    // Core tables common to all supported schema versions (v1..v3).
     private val requiredTables = setOf(
         "workspaces",
         "managed_files",
         "workspace_files",
         "tags",
-        "workspace_tags",
         "workspace_file_tags"
     )
 
     suspend fun exportBackup(destinationUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val tempFile = File(context.cacheDir, "tasas_backup_${System.currentTimeMillis()}.db")
-            try {
-                if (tempFile.exists()) tempFile.delete()
-                val db = databaseProvider().openHelper.writableDatabase
-                db.execSQL("VACUUM INTO ?", arrayOf(tempFile.absolutePath))
+        lock.withLock {
+            runCatching {
+                val tempFile = File(context.cacheDir, "tasas_backup_${System.currentTimeMillis()}.db")
+                try {
+                    if (tempFile.exists()) tempFile.delete()
+                    val db = databaseProvider().openHelper.writableDatabase
+                    db.execSQL("VACUUM INTO ?", arrayOf(tempFile.absolutePath))
 
-                context.contentResolver.openOutputStream(destinationUri)?.use { out ->
-                    tempFile.inputStream().use { input ->
-                        input.copyTo(out)
-                    }
-                } ?: error("无法打开目标导出位置")
-                Unit
-            } finally {
-                tempFile.delete()
+                    context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                        tempFile.inputStream().use { input ->
+                            input.copyTo(out)
+                        }
+                    } ?: throw LocalizedMessageException(R.string.err_backup_export_open_failed)
+                    Unit
+                } finally {
+                    tempFile.delete()
+                }
             }
         }
     }
 
     suspend fun restoreBackup(sourceUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val tempFile = File(context.cacheDir, "tasas_restore_${System.currentTimeMillis()}.db")
-            try {
-                context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    tempFile.outputStream().use { out ->
-                        input.copyTo(out)
+        lock.withLock {
+            runCatching {
+                val ts = System.currentTimeMillis()
+                val tempFile = File(context.cacheDir, "tasas_restore_$ts.db")
+                val rollbackFile = File(context.cacheDir, "tasas_rollback_$ts.db")
+                try {
+                    context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                        tempFile.outputStream().use { out ->
+                            input.copyTo(out)
+                        }
+                    } ?: throw LocalizedMessageException(R.string.err_backup_read_failed)
+
+                    validateSqliteBackup(tempFile)
+
+                    val dbFile = context.getDatabasePath(TaSaSDatabase.DB_NAME)
+                    val walFile = File("${dbFile.absolutePath}-wal")
+                    val shmFile = File("${dbFile.absolutePath}-shm")
+
+                    // Snapshot current database via VACUUM INTO before closing so rollback is complete even in WAL mode.
+                    val hasRollback = runCatching {
+                        if (rollbackFile.exists()) rollbackFile.delete()
+                        databaseProvider().openHelper.writableDatabase
+                            .execSQL("VACUUM INTO ?", arrayOf(rollbackFile.absolutePath))
+                        rollbackFile.exists() && rollbackFile.length() > 0L
+                    }.getOrDefault(false)
+
+                    val currentDb = databaseProvider()
+                    currentDb.close()
+
+                    try {
+                        dbFile.parentFile?.mkdirs()
+                        walFile.delete()
+                        shmFile.delete()
+                        tempFile.copyTo(dbFile, overwrite = true)
+
+                        onDatabaseReplaced()
+                        // Force Room to open, run any pending migrations, and validate schema immediately.
+                        databaseProvider().openHelper.writableDatabase
+                    } catch (e: Throwable) {
+                        runCatching { databaseProvider().close() }
+                        if (hasRollback && rollbackFile.exists()) {
+                            runCatching {
+                                walFile.delete()
+                                shmFile.delete()
+                                rollbackFile.copyTo(dbFile, overwrite = true)
+                                onDatabaseReplaced()
+                            }
+                        }
+                        throw e
                     }
-                } ?: error("无法读取备份文件")
-
-                validateSqliteBackup(tempFile)
-
-                val currentDb = databaseProvider()
-                currentDb.close()
-
-                val dbFile = context.getDatabasePath(TaSaSDatabase.DB_NAME)
-                val walFile = File("${dbFile.absolutePath}-wal")
-                val shmFile = File("${dbFile.absolutePath}-shm")
-
-                walFile.delete()
-                shmFile.delete()
-
-                tempFile.copyTo(dbFile, overwrite = true)
-                onDatabaseReplaced()
-            } finally {
-                tempFile.delete()
+                    Unit
+                } finally {
+                    tempFile.delete()
+                    rollbackFile.delete()
+                }
             }
         }
     }
 
-    private fun validateSqliteBackup(file: File) {
-        require(file.exists() && file.length() >= 100) { "无效的 SQLite 备份文件" }
+    internal fun validateSqliteBackup(file: File) {
+        if (!file.exists() || file.length() < 100) {
+            throw LocalizedMessageException(R.string.err_backup_invalid_file)
+        }
 
         val header = ByteArray(16)
-        file.inputStream().use { it.read(header) }
-        val headerStr = String(header, Charsets.US_ASCII)
-        require(headerStr == "SQLite format 3\u0000") { "文件头不是有效的 SQLite 3 数据库" }
+        val bytesRead = file.inputStream().use { it.read(header) }
+        val headerStr = if (bytesRead == 16) String(header, Charsets.US_ASCII) else ""
+        if (headerStr != "SQLite format 3\u0000") {
+            throw LocalizedMessageException(R.string.err_backup_invalid_header)
+        }
 
         val sqliteDb = SQLiteDatabase.openDatabase(
             file.absolutePath,
@@ -93,9 +135,18 @@ class DatabaseBackupManager(
         )
         try {
             sqliteDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
-                require(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
-                    "SQLite 完整性校验失败"
+                if (!cursor.moveToFirst() || !cursor.getString(0).equals("ok", ignoreCase = true)) {
+                    throw LocalizedMessageException(R.string.err_backup_integrity_failed)
                 }
+            }
+
+            val version = sqliteDb.version
+            if (version !in 1..TaSaSDatabase.SCHEMA_VERSION) {
+                throw LocalizedMessageException(
+                    R.string.err_backup_unsupported_version,
+                    version,
+                    TaSaSDatabase.SCHEMA_VERSION
+                )
             }
 
             val existingTables = mutableSetOf<String>()
@@ -108,8 +159,11 @@ class DatabaseBackupManager(
                 }
             }
             val missing = requiredTables - existingTables
-            require(missing.isEmpty()) {
-                "备份文件结构不兼容（缺少表: ${missing.joinToString(", ")}）"
+            if (missing.isNotEmpty()) {
+                throw LocalizedMessageException(
+                    R.string.err_backup_missing_tables,
+                    missing.sorted().joinToString(", ")
+                )
             }
         } finally {
             sqliteDb.close()

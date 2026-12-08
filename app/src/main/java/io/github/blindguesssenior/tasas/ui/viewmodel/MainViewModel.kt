@@ -22,6 +22,7 @@ import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
+import io.github.blindguesssenior.tasas.util.LocalizedMessageException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -72,6 +73,10 @@ class MainViewModel(
     private val prefsRepo get() = container.preferencesRepository
     private val backupManager get() = container.backupManager
     private fun str(resId: Int, vararg args: Any): String = container.appContext.getString(resId, *args)
+    private fun errorMessage(t: Throwable): String = when (t) {
+        is LocalizedMessageException -> t.resolve(container.appContext)
+        else -> t.message ?: str(R.string.msg_operation_failed)
+    }
 
     private val _filter = MutableStateFlow(LibraryFilterState())
     private val _selectedFileIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -731,7 +736,7 @@ class MainViewModel(
             try {
                 backupManager.exportBackup(uri)
                     .onSuccess { showMessage(str(R.string.msg_backup_exported)) }
-                    .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                    .onFailure { showMessage(errorMessage(it)) }
             } finally {
                 _isBusy.value = false
             }
@@ -750,7 +755,7 @@ class MainViewModel(
                         _selectedFileIds.value = emptySet()
                         showMessage(str(R.string.msg_backup_restored))
                     }
-                    .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                    .onFailure { showMessage(errorMessage(it)) }
             } finally {
                 _isBusy.value = false
             }
