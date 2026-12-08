@@ -48,6 +48,40 @@ class AutoTagEngineTest {
     }
 
     @Test
+    fun regexRulesAndCaptureGroupExpansionWork() {
+        val clip = AutoTagFileContext(
+            filePath = "/storage/emulated/0/Videos/2026/[StudioX] episode_01.mp4",
+            displayName = "[StudioX] episode_01.mp4",
+            mimeType = "video/mp4",
+            sizeBytes = 20L * 1024 * 1024
+        )
+        val guiRules = listOf(
+            AutoTagRuleEntity(
+                name = "Extract studio",
+                matchField = "NAME_REGEX",
+                matchPattern = """^\[([^\]]+)\]""",
+                tagNames = "$1, Animated"
+            ),
+            AutoTagRuleEntity(
+                name = "Year from path",
+                matchField = "PATH_REGEX",
+                matchPattern = """/(202\d)/""",
+                tagNames = "Y$1"
+            )
+        )
+        assertEquals(listOf("StudioX", "Animated", "Y2026"), AutoTagEngine.evaluateRules(clip, guiRules))
+
+        val dsl = """
+            ext in [mp4, mkv] && name ~= /^\[([^\]]+)\]/ -> #$1 #Clip
+        """.trimIndent()
+        assertNull(AutoTagEngine.validateScript(dsl))
+        assertEquals(listOf("StudioX", "Clip"), AutoTagEngine.evaluateScript(clip, dsl))
+
+        assertNull(AutoTagEngine.validateRegex("""^\[([^\]]+)\]"""))
+        assertNotNull(AutoTagEngine.validateRegex("[unclosed"))
+    }
+
+    @Test
     fun dslValidatorDetectsSyntaxErrors() {
         assertNotNull(AutoTagEngine.validateScript("ext == \"pdf\""))
         assertNotNull(AutoTagEngine.validateScript("unknown == \"x\" -> #Bad"))

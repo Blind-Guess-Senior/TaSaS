@@ -16,7 +16,9 @@ data class AutoTagFileContext(
 enum class GuiMatchField(val code: String) {
     EXT("EXT"),
     NAME("NAME"),
+    NAME_REGEX("NAME_REGEX"),
     PATH("PATH"),
+    PATH_REGEX("PATH_REGEX"),
     MIME("MIME"),
     SIZE_GT("SIZE_GT");
 
@@ -45,8 +47,9 @@ object AutoTagEngine {
             if (rule.isScript) {
                 result.addAll(evaluateScript(file, rule.scriptBody))
             } else {
-                if (matchesGuiRule(file, rule)) {
-                    result.addAll(parseTagList(rule.tagNames))
+                val matchGroups = matchGuiRule(file, rule)
+                if (matchGroups != null) {
+                    result.addAll(expandTagTemplates(parseTagList(rule.tagNames), matchGroups))
                 }
             }
         }
@@ -63,15 +66,26 @@ object AutoTagEngine {
             val exprText = line.substring(0, arrowIdx).trim()
             val rhsText = line.substring(arrowIdx + 2).trim()
             if (exprText.isEmpty() || rhsText.isEmpty()) return@forEach
+            var captures: List<String> = emptyList()
             val matched = runCatching {
                 val parser = DslParser(tokenize(exprText), file)
-                parser.parseOr()
+                val ok = parser.parseOr()
+                captures = parser.lastCaptures
+                ok
             }.getOrDefault(false)
             if (matched) {
-                tags.addAll(parseTagList(rhsText))
+                tags.addAll(expandTagTemplates(parseTagList(rhsText), captures))
             }
         }
         return tags.toList()
+    }
+
+    fun validateRegex(pattern: String): String? {
+        if (pattern.isBlank()) return "Empty pattern"
+        return runCatching {
+            Regex(pattern, RegexOption.IGNORE_CASE)
+            null
+        }.getOrElse { it.message?.lineSequence()?.firstOrNull() ?: "Invalid regex" }
     }
 
     /**
@@ -121,43 +135,80 @@ object AutoTagEngine {
             .distinct()
     }
 
-    private fun matchesGuiRule(file: AutoTagFileContext, rule: AutoTagRuleEntity): Boolean {
+    private fun expandTagTemplates(templates: List<String>, captures: List<String>): List<String> {
+        val placeholderRegex = Regex("\\$(\\d+)")
+        return templates.mapNotNull { template ->
+            val expanded = if (captures.isNotEmpty() && template.contains('$')) {
+                placeholderRegex.replace(template) { m ->
+                    val idx = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+                    captures.getOrNull(idx)?.trim().orEmpty()
+                }
+            } else {
+                template
+            }
+            expanded.trim().takeIf { it.isNotEmpty() }
+        }.distinct()
+    }
+
+    /**
+     * Returns capture groups (empty list for non-regex match) when matched, or `null` when not matched.
+     */
+    private fun matchGuiRule(file: AutoTagFileContext, rule: AutoTagRuleEntity): List<String>? {
         val pattern = rule.matchPattern.trim()
-        if (pattern.isEmpty()) return false
+        if (pattern.isEmpty()) return null
         return when (GuiMatchField.fromCode(rule.matchField)) {
             GuiMatchField.EXT -> {
                 val exts = pattern.split(Regex("[,\\s]+"))
                     .map { it.trim().removePrefix(".").lowercase() }
                     .filter { it.isNotEmpty() }
-                file.ext in exts
+                if (file.ext in exts) emptyList() else null
             }
 
             GuiMatchField.NAME -> {
                 if (pattern.length >= 2 && pattern.startsWith("/") && pattern.endsWith("/")) {
                     runCatching {
                         Regex(pattern.substring(1, pattern.length - 1), RegexOption.IGNORE_CASE)
-                            .containsMatchIn(file.displayName)
-                    }.getOrDefault(false)
+                            .find(file.displayName)?.groupValues
+                    }.getOrNull()
                 } else {
-                    file.displayName.contains(pattern, ignoreCase = true)
+                    if (file.displayName.contains(pattern, ignoreCase = true)) emptyList() else null
                 }
             }
 
-            GuiMatchField.PATH -> file.filePath.contains(pattern, ignoreCase = true)
-            GuiMatchField.MIME -> file.mimeType.startsWith(pattern, ignoreCase = true)
+            GuiMatchField.NAME_REGEX -> runCatching {
+                Regex(pattern, RegexOption.IGNORE_CASE).find(file.displayName)?.groupValues
+            }.getOrNull()
+
+            GuiMatchField.PATH -> {
+                if (file.filePath.contains(pattern, ignoreCase = true)) emptyList() else null
+            }
+
+            GuiMatchField.PATH_REGEX -> runCatching {
+                Regex(pattern, RegexOption.IGNORE_CASE).find(file.filePath)?.groupValues
+            }.getOrNull()
+
+            GuiMatchField.MIME -> {
+                if (file.mimeType.startsWith(pattern, ignoreCase = true)) emptyList() else null
+            }
+
             GuiMatchField.SIZE_GT -> {
-                val threshold = parseSizeBytes(pattern) ?: return false
-                file.sizeBytes > threshold
+                val threshold = parseSizeBytes(pattern) ?: return null
+                if (file.sizeBytes > threshold) emptyList() else null
             }
         }
     }
 
     private fun stripComment(line: String): String {
         var inQuotes = false
+        var inRegex = false
         for (i in 0 until line.length - 1) {
-            if (line[i] == '"') inQuotes = !inQuotes
-            if (!inQuotes && line[i] == '/' && line[i + 1] == '/') {
+            val ch = line[i]
+            if (!inRegex && ch == '"') inQuotes = !inQuotes
+            if (!inQuotes && ch == '/' && line[i + 1] == '/' && !inRegex) {
                 return line.substring(0, i)
+            }
+            if (!inQuotes && ch == '/' && (i == 0 || line[i - 1] != '\\')) {
+                inRegex = !inRegex
             }
         }
         return line
@@ -204,7 +255,30 @@ object AutoTagEngine {
                     i++
                     tokens.add(Token.Str(sb.toString()))
                 }
-                i + 1 < input.length && input.substring(i, i + 2) in setOf("&&", "||", "==", "!=", ">=", "<=") -> {
+                c == '/' -> {
+                    i++
+                    val sb = StringBuilder()
+                    while (i < input.length && input[i] != '/') {
+                        if (input[i] == '\\' && i + 1 < input.length) {
+                            if (input[i + 1] == '/') {
+                                sb.append('/')
+                                i += 2
+                                continue
+                            } else {
+                                sb.append('\\')
+                                sb.append(input[i + 1])
+                                i += 2
+                                continue
+                            }
+                        }
+                        sb.append(input[i])
+                        i++
+                    }
+                    require(i < input.length) { "unterminated regex literal" }
+                    i++
+                    tokens.add(Token.Str(sb.toString()))
+                }
+                i + 1 < input.length && input.substring(i, i + 2) in setOf("&&", "||", "==", "!=", ">=", "<=", "~=") -> {
                     tokens.add(Token.Op(input.substring(i, i + 2)))
                     i += 2
                 }
@@ -235,6 +309,8 @@ object AutoTagEngine {
         private val file: AutoTagFileContext
     ) {
         private var pos = 0
+        var lastCaptures: List<String> = emptyList()
+            private set
 
         fun expectEnd() {
             require(pos == tokens.size) { "unexpected token '${tokens[pos]}'" }
@@ -312,8 +388,12 @@ object AutoTagEngine {
                 val items = mutableListOf<String>()
                 if (peek() !is Token.RBracket) {
                     while (true) {
-                        val strTok = next() as? Token.Str ?: error("expected string in list")
-                        items.add(strTok.value)
+                        val itemVal = when (val tok = next()) {
+                            is Token.Str -> tok.value
+                            is Token.Ident -> tok.value
+                            else -> error("expected string in list")
+                        }
+                        items.add(itemVal)
                         if (peek() is Token.Comma) {
                             pos++
                         } else {
@@ -325,14 +405,22 @@ object AutoTagEngine {
                 return items.any { lhs.equals(it, ignoreCase = true) }
             }
 
-            val rhs = (next() as? Token.Str)?.value ?: error("expected string literal after '$op'")
+            val rhs = (next() as? Token.Str)?.value ?: error("expected string or /regex/ after '$op'")
             return when (op) {
                 "==" -> lhs.equals(rhs, ignoreCase = true)
                 "!=" -> !lhs.equals(rhs, ignoreCase = true)
                 "contains" -> lhs.contains(rhs, ignoreCase = true)
                 "startswith" -> lhs.startsWith(rhs, ignoreCase = true)
                 "endswith" -> lhs.endsWith(rhs, ignoreCase = true)
-                "matches" -> Regex(rhs, RegexOption.IGNORE_CASE).containsMatchIn(lhs)
+                "matches", "~=" -> {
+                    val m = Regex(rhs, RegexOption.IGNORE_CASE).find(lhs)
+                    if (m != null) {
+                        lastCaptures = m.groupValues
+                        true
+                    } else {
+                        false
+                    }
+                }
                 else -> error("unsupported operator '$op'")
             }
         }

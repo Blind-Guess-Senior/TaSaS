@@ -54,7 +54,7 @@ import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.automation.AutoTagEngine
 import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 
-private val GUI_FIELDS = listOf("EXT", "NAME", "PATH", "MIME", "SIZE_GT")
+private val GUI_FIELDS = listOf("EXT", "NAME", "NAME_REGEX", "PATH", "PATH_REGEX", "MIME", "SIZE_GT")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -240,13 +240,21 @@ private fun AutoTagRuleDialog(
     var tagNames by remember(initial) { mutableStateOf(initial.tagNames) }
     var scriptBody by remember(initial) { mutableStateOf(initial.scriptBody) }
 
+    val isRegexField = matchField == "NAME_REGEX" || matchField == "PATH_REGEX"
+    val regexError = remember(isScript, isRegexField, matchPattern) {
+        if (!isScript && isRegexField && matchPattern.isNotBlank()) {
+            AutoTagEngine.validateRegex(matchPattern)
+        } else {
+            null
+        }
+    }
     val scriptError = remember(isScript, scriptBody) {
         if (isScript && scriptBody.isNotBlank()) AutoTagEngine.validateScript(scriptBody) else null
     }
     val canSave = name.trim().isNotEmpty() && if (isScript) {
         scriptBody.isNotBlank() && scriptError == null
     } else {
-        matchPattern.trim().isNotEmpty() && tagNames.trim().isNotEmpty()
+        matchPattern.trim().isNotEmpty() && tagNames.trim().isNotEmpty() && regexError == null
     }
 
     AlertDialog(
@@ -310,6 +318,13 @@ private fun AutoTagRuleDialog(
                         onValueChange = { matchPattern = it },
                         label = { Text(stringResource(R.string.auto_tag_pattern)) },
                         placeholder = { Text(fieldPlaceholder(matchField)) },
+                        isError = regexError != null,
+                        supportingText = regexError?.let { err -> { Text(err) } },
+                        textStyle = if (isRegexField) {
+                            TextStyle(fontFamily = FontFamily.Monospace)
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -367,7 +382,9 @@ private fun AutoTagRuleDialog(
 private fun fieldLabelRes(field: String): Int = when (field) {
     "EXT" -> R.string.auto_tag_field_ext
     "NAME" -> R.string.auto_tag_field_name
+    "NAME_REGEX" -> R.string.auto_tag_field_name_regex
     "PATH" -> R.string.auto_tag_field_path
+    "PATH_REGEX" -> R.string.auto_tag_field_path_regex
     "MIME" -> R.string.auto_tag_field_mime
     "SIZE_GT" -> R.string.auto_tag_field_size_gt
     else -> R.string.auto_tag_field_ext
@@ -376,7 +393,9 @@ private fun fieldLabelRes(field: String): Int = when (field) {
 private fun fieldPlaceholder(field: String): String = when (field) {
     "EXT" -> "jpg, png"
     "NAME" -> "Screenshot"
+    "NAME_REGEX" -> "^\\[([^\\]]+)\\]"
     "PATH" -> "/DCIM/Camera"
+    "PATH_REGEX" -> "/202[0-9]/"
     "MIME" -> "video/"
     "SIZE_GT" -> "50"
     else -> ""
