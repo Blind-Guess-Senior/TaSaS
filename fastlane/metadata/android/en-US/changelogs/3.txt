@@ -1,0 +1,5 @@
+v0.2.1:
+- Fix black video thumbnails and frame previews with PFD-backed MediaMetadataRetriever and multi-tier fallbacks
+- Switch single and batch tag sheets to draft state (commit on Save or dismiss) so tagging under "Untagged" no longer drops selection mid-edit
+- Automatically prune selection when files leave the visible filtered list
+- Stabilize bottom sheet height when expanding sections or toggling tags
