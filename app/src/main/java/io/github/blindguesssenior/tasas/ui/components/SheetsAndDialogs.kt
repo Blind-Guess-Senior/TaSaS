@@ -45,10 +45,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,7 +84,8 @@ fun WorkspaceSheet(
     var renamingWorkspace by remember { mutableStateOf<WorkspaceItem?>(null) }
     var deletingWorkspace by remember { mutableStateOf<WorkspaceItem?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -195,17 +196,21 @@ fun SingleFileTagSheet(
     allGlobalTags: List<TagItem>,
     onDismiss: () -> Unit,
     onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
-    onSaveTags: (List<Long>) -> Unit,
-    onSetTagTimestamp: (Long, Long?) -> Unit = { _, _ -> }
+    onCommitChanges: (List<Long>, Map<Long, Long?>) -> Unit
 ) {
-    var selectedIds by remember(file.id) { mutableStateOf(file.tags.map { it.id }) }
+    val initialIds = remember(file.id) { file.tags.map { it.id } }
+    val initialTimestamps = remember(file.id) { file.tags.associate { it.id to it.timestampMs } }
+
+    var selectedIds by remember(file.id) { mutableStateOf(initialIds) }
+    var draftTimestamps by remember(file.id) { mutableStateOf(initialTimestamps) }
     var newTagName by remember { mutableStateOf("") }
     var reorderExpanded by remember(file.id) { mutableStateOf(false) }
     var frameSectionExpanded by remember(file.id) { mutableStateOf(false) }
     var pickingFrameForTag by remember { mutableStateOf<TagItem?>(null) }
 
-    val isVideo = remember(file.mimeType) { MimeUtils.isVideo(file.mimeType) && !file.isMissing }
-    val timestampByTagId = remember(file.tags) { file.tags.associate { it.id to it.timestampMs } }
+    val isVideo = remember(file.mimeType, file.isMissing) {
+        MimeUtils.isVideo(file.mimeType) && !file.isMissing
+    }
 
     val tagLookup = remember(workspaceTags, allGlobalTags, file.tags) {
         (workspaceTags + allGlobalTags + file.tags).associateBy { it.id }
@@ -227,31 +232,47 @@ fun SingleFileTagSheet(
         }
     }
 
-    fun updateSelection(next: List<Long>) {
-        val deduped = next.distinct()
-        selectedIds = deduped
-        onSaveTags(deduped)
+    fun commitAndDismiss() {
+        val deduped = selectedIds.distinct()
+        if (deduped != initialIds || draftTimestamps != initialTimestamps) {
+            onCommitChanges(deduped, draftTimestamps)
+        }
+        onDismiss()
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = { commitAndDismiss() },
+        sheetState = sheetState
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Text(
-                text = file.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = file.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { commitAndDismiss() }) {
+                    Text(stringResource(R.string.action_save))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
 
             val submitNewTag = {
                 val name = newTagName.trim()
                 if (name.isNotEmpty()) {
                     onCreateOrAttachTag(name, null) { tagId ->
-                        updateSelection(selectedIds + tagId)
+                        selectedIds = (selectedIds + tagId).distinct()
                     }
                     newTagName = ""
                 }
@@ -291,7 +312,7 @@ fun SingleFileTagSheet(
                         AssistChip(
                             onClick = {
                                 onCreateOrAttachTag(tag.name, tag.colorArgb) { tagId ->
-                                    updateSelection(selectedIds + tagId)
+                                    selectedIds = (selectedIds + tagId).distinct()
                                 }
                                 newTagName = ""
                             },
@@ -319,8 +340,11 @@ fun SingleFileTagSheet(
                         FilterChip(
                             selected = checked,
                             onClick = {
-                                val next = if (checked) selectedIds - tag.id else selectedIds + tag.id
-                                updateSelection(next)
+                                selectedIds = if (checked) {
+                                    selectedIds - tag.id
+                                } else {
+                                    (selectedIds + tag.id).distinct()
+                                }
                             },
                             label = { Text(tag.name) },
                             leadingIcon = if (tag.colorArgb != 0) {
@@ -397,7 +421,7 @@ fun SingleFileTagSheet(
                                             val mutable = selectedIds.toMutableList()
                                             val item = mutable.removeAt(index)
                                             mutable.add(index - 1, item)
-                                            updateSelection(mutable)
+                                            selectedIds = mutable
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
@@ -413,7 +437,7 @@ fun SingleFileTagSheet(
                                             val mutable = selectedIds.toMutableList()
                                             val item = mutable.removeAt(index)
                                             mutable.add(index + 1, item)
-                                            updateSelection(mutable)
+                                            selectedIds = mutable
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
@@ -455,7 +479,7 @@ fun SingleFileTagSheet(
                 AnimatedVisibility(visible = frameSectionExpanded) {
                     Column {
                         selectedTagsOrdered.forEach { tag ->
-                            val boundMs = timestampByTagId[tag.id]
+                            val boundMs = draftTimestamps[tag.id]
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -520,10 +544,10 @@ fun SingleFileTagSheet(
         VideoFramePickerDialog(
             filePath = file.filePath,
             tagName = tag.name,
-            initialTimestampMs = timestampByTagId[tag.id],
+            initialTimestampMs = draftTimestamps[tag.id],
             onDismiss = { pickingFrameForTag = null },
             onConfirm = { ts ->
-                onSetTagTimestamp(tag.id, ts)
+                draftTimestamps = draftTimestamps + (tag.id to ts)
                 pickingFrameForTag = null
             }
         )
@@ -537,28 +561,50 @@ fun BatchTagSheet(
     workspaceTags: List<TagItem>,
     onDismiss: () -> Unit,
     onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
-    onBatchAddTag: (Long) -> Unit,
-    onBatchRemoveTag: (Long) -> Unit
+    onCommitBatch: (Set<Long>, Set<Long>) -> Unit
 ) {
     var newTagName by remember { mutableStateOf("") }
+    var tagsToAdd by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var tagsToRemove by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    fun commitAndDismiss() {
+        if (tagsToAdd.isNotEmpty() || tagsToRemove.isNotEmpty()) {
+            onCommitBatch(tagsToAdd, tagsToRemove)
+        }
+        onDismiss()
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = { commitAndDismiss() },
+        sheetState = sheetState
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Text(
-                text = stringResource(R.string.batch_tag_title, selectedCount),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.batch_tag_title, selectedCount),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TextButton(onClick = { commitAndDismiss() }) {
+                    Text(stringResource(R.string.action_save))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
 
             val submitBatchTag = {
                 val name = newTagName.trim()
                 if (name.isNotEmpty()) {
                     onCreateOrAttachTag(name, null) { tagId ->
-                        onBatchAddTag(tagId)
+                        tagsToAdd = tagsToAdd + tagId
+                        tagsToRemove = tagsToRemove - tagId
                     }
                     newTagName = ""
                 }
@@ -591,6 +637,8 @@ fun BatchTagSheet(
 
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
                 items(workspaceTags, key = { it.id }) { tag ->
+                    val willAdd = tag.id in tagsToAdd
+                    val willRemove = tag.id in tagsToRemove
                     ListItem(
                         headlineContent = { Text(tag.name) },
                         leadingContent = if (tag.colorArgb != 0) {
@@ -607,12 +655,30 @@ fun BatchTagSheet(
                         },
                         trailingContent = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { onBatchAddTag(tag.id) }) {
-                                    Text(stringResource(R.string.batch_tag_add))
-                                }
-                                TextButton(onClick = { onBatchRemoveTag(tag.id) }) {
-                                    Text(stringResource(R.string.batch_tag_remove))
-                                }
+                                FilterChip(
+                                    selected = willAdd,
+                                    onClick = {
+                                        if (willAdd) {
+                                            tagsToAdd = tagsToAdd - tag.id
+                                        } else {
+                                            tagsToAdd = tagsToAdd + tag.id
+                                            tagsToRemove = tagsToRemove - tag.id
+                                        }
+                                    },
+                                    label = { Text(stringResource(R.string.batch_tag_add)) }
+                                )
+                                FilterChip(
+                                    selected = willRemove,
+                                    onClick = {
+                                        if (willRemove) {
+                                            tagsToRemove = tagsToRemove - tag.id
+                                        } else {
+                                            tagsToRemove = tagsToRemove + tag.id
+                                            tagsToAdd = tagsToAdd - tag.id
+                                        }
+                                    },
+                                    label = { Text(stringResource(R.string.batch_tag_remove)) }
+                                )
                             }
                         }
                     )
@@ -636,7 +702,8 @@ fun TagManagerSheet(
     var editingTag by remember { mutableStateOf<TagItem?>(null) }
     var showCreate by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

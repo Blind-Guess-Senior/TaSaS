@@ -132,10 +132,8 @@ fun LibraryScreen(
     onCreateOrAttachTag: (String, Int?, (Long) -> Unit) -> Unit,
     onUpdateTag: (Long, String, Int) -> Unit,
     onRemoveTagFromWorkspace: (Long) -> Unit,
-    onSetFileTags: (Long, List<Long>) -> Unit,
-    onSetFileTagTimestamp: (Long, Long, Long?) -> Unit,
-    onBatchAddTag: (Collection<Long>, Long) -> Unit,
-    onBatchRemoveTag: (Collection<Long>, Long) -> Unit,
+    onSetFileTags: (Long, List<Long>, Map<Long, Long?>) -> Unit,
+    onBatchApplyTagChanges: (Collection<Long>, Collection<Long>, Collection<Long>) -> Unit,
     onDismissKeepAndroidOpen: () -> Unit
 ) {
     val context = LocalContext.current
@@ -812,19 +810,20 @@ fun LibraryScreen(
             allGlobalTags = state.allGlobalTags,
             onDismiss = { taggingFileId = null },
             onCreateOrAttachTag = onCreateOrAttachTag,
-            onSaveTags = { tagIds -> onSetFileTags(file.id, tagIds) },
-            onSetTagTimestamp = { tagId, ts -> onSetFileTagTimestamp(file.id, tagId, ts) }
+            onCommitChanges = { tagIds, timestamps -> onSetFileTags(file.id, tagIds, timestamps) }
         )
     }
 
     if (showBatchTagSheet) {
+        val batchIds = state.selectedFileIds.toList()
         BatchTagSheet(
-            selectedCount = state.selectedFileIds.size,
+            selectedCount = batchIds.size,
             workspaceTags = state.workspaceTags,
             onDismiss = { showBatchTagSheet = false },
             onCreateOrAttachTag = onCreateOrAttachTag,
-            onBatchAddTag = { tagId -> onBatchAddTag(state.selectedFileIds.toList(), tagId) },
-            onBatchRemoveTag = { tagId -> onBatchRemoveTag(state.selectedFileIds.toList(), tagId) }
+            onCommitBatch = { toAdd, toRemove ->
+                onBatchApplyTagChanges(batchIds, toAdd, toRemove)
+            }
         )
     }
 

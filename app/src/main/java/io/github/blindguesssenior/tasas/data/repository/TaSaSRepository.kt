@@ -286,13 +286,19 @@ class TaSaSRepository(
     suspend fun setFileTagsInWorkspace(
         workspaceId: Long,
         fileId: Long,
-        orderedTagIds: List<Long>
+        orderedTagIds: List<Long>,
+        timestampsOverride: Map<Long, Long?>? = null
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
             val existingTimestamps = fileDao.getFileTagsForFileInWorkspace(workspaceId, fileId)
                 .associate { it.tagId to it.timestampMs }
             fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
             orderedTagIds.distinct().forEachIndexed { index, tagId ->
+                val ts = if (timestampsOverride != null && timestampsOverride.containsKey(tagId)) {
+                    timestampsOverride[tagId]
+                } else {
+                    existingTimestamps[tagId]
+                }
                 tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
                 fileDao.insertWorkspaceFileTag(
                     WorkspaceFileTagEntity(
@@ -300,9 +306,39 @@ class TaSaSRepository(
                         fileId = fileId,
                         tagId = tagId,
                         sortOrder = index,
-                        timestampMs = existingTimestamps[tagId]
+                        timestampMs = ts
                     )
                 )
+            }
+        }
+    }
+
+    suspend fun batchApplyTagChanges(
+        workspaceId: Long,
+        fileIds: Collection<Long>,
+        tagsToAdd: Collection<Long>,
+        tagsToRemove: Collection<Long>
+    ) = withContext(Dispatchers.IO) {
+        if (fileIds.isEmpty() || (tagsToAdd.isEmpty() && tagsToRemove.isEmpty())) return@withContext
+        db.withTransaction {
+            for (tagId in tagsToAdd) {
+                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
+                for (fileId in fileIds) {
+                    val nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
+                    fileDao.insertWorkspaceFileTag(
+                        WorkspaceFileTagEntity(
+                            workspaceId = workspaceId,
+                            fileId = fileId,
+                            tagId = tagId,
+                            sortOrder = nextOrder
+                        )
+                    )
+                }
+            }
+            for (tagId in tagsToRemove) {
+                for (fileId in fileIds) {
+                    fileDao.deleteWorkspaceFileTag(workspaceId, fileId, tagId)
+                }
             }
         }
     }

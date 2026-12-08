@@ -121,6 +121,8 @@ class MainViewModel(
         _isBusy
     ) { base, filter, selectedIds, prefs, busy ->
         val filtered = applyFilterAndSort(base.files, filter, prefs.sortOrder)
+        val visibleIds = filtered.mapTo(HashSet(filtered.size)) { it.id }
+        val activeSelection = selectedIds.filterTo(HashSet()) { it in visibleIds }
         LibraryUiState(
             workspaces = base.workspaces,
             activeWorkspace = base.activeWorkspace,
@@ -130,7 +132,7 @@ class MainViewModel(
             totalWorkspaceFileCount = base.files.size,
             missingFileCount = base.files.count { it.isMissing },
             filter = filter,
-            selectedFileIds = selectedIds,
+            selectedFileIds = activeSelection,
             preferences = prefs,
             isBusy = busy
         )
@@ -175,6 +177,20 @@ class MainViewModel(
             val defaultId = repo.ensureDefaultWorkspace()
             if (preferences.value.activeWorkspaceId == null) {
                 prefsRepo.setActiveWorkspaceId(defaultId)
+            }
+        }
+        // Keep selection strictly synchronized with the currently visible filtered list
+        viewModelScope.launch {
+            combine(workspaceFilesFlow, _filter) { files, filter ->
+                applyFilterAndSort(files, filter, SortOrder.NAME_ASC).mapTo(HashSet()) { it.id }
+            }.collect { visibleIds ->
+                val cur = _selectedFileIds.value
+                if (cur.isNotEmpty()) {
+                    val pruned = cur.filterTo(HashSet()) { it in visibleIds }
+                    if (pruned.size != cur.size) {
+                        _selectedFileIds.value = pruned
+                    }
+                }
             }
         }
     }
@@ -394,10 +410,31 @@ class MainViewModel(
         }
     }
 
-    fun setFileTags(fileId: Long, orderedTagIds: List<Long>) {
+    fun setFileTags(
+        fileId: Long,
+        orderedTagIds: List<Long>,
+        timestampsOverride: Map<Long, Long?>? = null
+    ) {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
-            repo.setFileTagsInWorkspace(wsId, fileId, orderedTagIds)
+            repo.setFileTagsInWorkspace(wsId, fileId, orderedTagIds, timestampsOverride)
+        }
+    }
+
+    fun batchApplyTagChanges(
+        fileIds: Collection<Long>,
+        tagsToAdd: Collection<Long>,
+        tagsToRemove: Collection<Long>
+    ) {
+        val wsId = libraryState.value.activeWorkspace?.id ?: return
+        if (fileIds.isEmpty() || (tagsToAdd.isEmpty() && tagsToRemove.isEmpty())) return
+        viewModelScope.launch {
+            repo.batchApplyTagChanges(wsId, fileIds, tagsToAdd, tagsToRemove)
+            if (tagsToAdd.isNotEmpty()) {
+                showMessage(str(R.string.msg_batch_tag_added, fileIds.size))
+            } else {
+                showMessage(str(R.string.msg_batch_tag_removed, fileIds.size))
+            }
         }
     }
 
