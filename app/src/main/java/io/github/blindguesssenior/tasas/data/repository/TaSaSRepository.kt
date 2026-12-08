@@ -1,12 +1,16 @@
 package io.github.blindguesssenior.tasas.data.repository
 
 import androidx.room.withTransaction
+import io.github.blindguesssenior.tasas.data.automation.AutoTagEngine
+import io.github.blindguesssenior.tasas.data.automation.AutoTagFileContext
 import io.github.blindguesssenior.tasas.data.fingerprint.FileFingerprint
 import io.github.blindguesssenior.tasas.data.fingerprint.FingerprintTarget
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 import io.github.blindguesssenior.tasas.data.local.entity.ColorGroupEntity
 import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
@@ -27,6 +31,7 @@ class TaSaSRepository(
     private val tagDao get() = db.tagDao()
     private val fileDao get() = db.fileDao()
     private val colorGroupDao get() = db.colorGroupDao()
+    private val automationDao get() = db.automationDao()
 
     // --- Workspaces ---
 
@@ -305,6 +310,8 @@ class TaSaSRepository(
                 )
             }
 
+            val enabledRules = automationDao.getEnabledAutoTagRules(workspaceId)
+
             db.withTransaction {
                 for (candidate in prepared) {
                     val existing = fileDao.findByPath(candidate.filePath)
@@ -330,11 +337,186 @@ class TaSaSRepository(
                     fileDao.insertWorkspaceFile(
                         WorkspaceFileEntity(workspaceId = workspaceId, fileId = fileId)
                     )
+                    if (enabledRules.isNotEmpty()) {
+                        val ctx = AutoTagFileContext(
+                            filePath = candidate.filePath,
+                            displayName = candidate.displayName,
+                            mimeType = candidate.mimeType,
+                            sizeBytes = candidate.sizeBytes
+                        )
+                        val matchedTagNames = AutoTagEngine.evaluateRules(ctx, enabledRules)
+                        applyTagNamesInTransaction(workspaceId, fileId, matchedTagNames)
+                    }
                     importedCount++
                 }
             }
             importedCount
         }
+
+    private suspend fun applyTagNamesInTransaction(
+        workspaceId: Long,
+        fileId: Long,
+        tagNames: List<String>
+    ) {
+        if (tagNames.isEmpty()) return
+        var nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
+        for (rawName in tagNames) {
+            val name = rawName.trim()
+            if (name.isEmpty()) continue
+            val existingTag = tagDao.findByName(name)
+            val tagId = existingTag?.id ?: tagDao.insertTag(
+                TagEntity(name = name, colorArgb = TagColorPalette.NO_COLOR)
+            )
+            tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
+            fileDao.insertWorkspaceFileTag(
+                WorkspaceFileTagEntity(
+                    workspaceId = workspaceId,
+                    fileId = fileId,
+                    tagId = tagId,
+                    sortOrder = nextOrder++
+                )
+            )
+        }
+    }
+
+    // --- Automation: Watched Folders & Auto-Tag Rules ---
+
+    fun observeWatchedFolders(workspaceId: Long): Flow<List<WatchedFolderEntity>> =
+        automationDao.observeWatchedFolders(workspaceId)
+
+    suspend fun getAllEnabledWatchedFolders(): List<WatchedFolderEntity> =
+        withContext(Dispatchers.IO) { automationDao.getAllEnabledWatchedFolders() }
+
+    suspend fun addWatchedFolder(workspaceId: Long, dir: File, recursive: Boolean = true): Result<Long> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(dir.exists() && dir.isDirectory) { "Invalid folder" }
+                val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+                automationDao.insertWatchedFolder(
+                    WatchedFolderEntity(
+                        workspaceId = workspaceId,
+                        folderPath = canonical,
+                        recursive = recursive
+                    )
+                )
+            }
+        }
+
+    suspend fun setWatchedFolderEnabled(id: Long, enabled: Boolean) = withContext(Dispatchers.IO) {
+        automationDao.setWatchedFolderEnabled(id, enabled)
+    }
+
+    suspend fun setWatchedFolderRecursive(id: Long, recursive: Boolean) = withContext(Dispatchers.IO) {
+        automationDao.setWatchedFolderRecursive(id, recursive)
+    }
+
+    suspend fun deleteWatchedFolder(id: Long) = withContext(Dispatchers.IO) {
+        automationDao.deleteWatchedFolder(id)
+    }
+
+    suspend fun syncWatchedFolder(folder: WatchedFolderEntity): Int = withContext(Dispatchers.IO) {
+        val dir = File(folder.folderPath)
+        if (!dir.exists() || !dir.isDirectory) return@withContext 0
+
+        val candidates = mutableListOf<File>()
+        fun collect(current: File, depth: Int) {
+            if (depth > 16) return
+            current.listFiles().orEmpty()
+                .filter { !it.name.startsWith(".") }
+                .forEach { child ->
+                    if (child.isFile) {
+                        candidates.add(child)
+                    } else if (child.isDirectory && folder.recursive) {
+                        collect(child, depth + 1)
+                    }
+                }
+        }
+        collect(dir, 0)
+
+        // Only import files not yet present in this workspace
+        val existingPaths = fileDao.getFilePathsInWorkspace(folder.workspaceId).toHashSet()
+        val newFiles = candidates.filter { file ->
+            val p = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+            p !in existingPaths
+        }
+        val count = if (newFiles.isNotEmpty()) importFiles(folder.workspaceId, newFiles) else 0
+        automationDao.updateLastSyncedAt(folder.id, System.currentTimeMillis())
+        count
+    }
+
+    suspend fun syncWatchedFoldersForWorkspace(workspaceId: Long): Int = withContext(Dispatchers.IO) {
+        var total = 0
+        for (folder in automationDao.getAllEnabledWatchedFolders()) {
+            if (folder.workspaceId == workspaceId) {
+                total += syncWatchedFolder(folder)
+            }
+        }
+        total
+    }
+
+    suspend fun syncAllEnabledWatchedFolders(): Int = withContext(Dispatchers.IO) {
+        var total = 0
+        for (folder in automationDao.getAllEnabledWatchedFolders()) {
+            total += syncWatchedFolder(folder)
+        }
+        total
+    }
+
+    fun observeAutoTagRules(workspaceId: Long): Flow<List<AutoTagRuleEntity>> =
+        automationDao.observeAutoTagRules(workspaceId)
+
+    suspend fun saveAutoTagRule(rule: AutoTagRuleEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(rule.name.trim().isNotEmpty()) { "Rule name cannot be empty" }
+            if (rule.isScript) {
+                val err = AutoTagEngine.validateScript(rule.scriptBody)
+                require(err == null) { err ?: "Invalid script" }
+            }
+            val cleaned = rule.copy(name = rule.name.trim())
+            if (cleaned.id == 0L) {
+                automationDao.insertRule(cleaned)
+            } else {
+                automationDao.updateRule(cleaned)
+            }
+            Unit
+        }
+    }
+
+    suspend fun setAutoTagRuleEnabled(id: Long, enabled: Boolean) = withContext(Dispatchers.IO) {
+        automationDao.setRuleEnabled(id, enabled)
+    }
+
+    suspend fun deleteAutoTagRule(id: Long) = withContext(Dispatchers.IO) {
+        automationDao.deleteRule(id)
+    }
+
+    /**
+     * Retroactively runs all enabled auto-tag rules on existing files in [workspaceId].
+     * Returns the number of files that received at least one matching tag.
+     */
+    suspend fun applyAutoTagRulesToWorkspace(workspaceId: Long): Int = withContext(Dispatchers.IO) {
+        val rules = automationDao.getEnabledAutoTagRules(workspaceId)
+        if (rules.isEmpty()) return@withContext 0
+
+        val workspaceFiles = fileDao.getFilesInWorkspace(workspaceId)
+        var taggedFiles = 0
+        db.withTransaction {
+            for (file in workspaceFiles) {
+                val ctx = AutoTagFileContext(
+                    filePath = file.filePath,
+                    displayName = file.displayName,
+                    mimeType = file.mimeType,
+                    sizeBytes = file.sizeBytes
+                )
+                val matched = AutoTagEngine.evaluateRules(ctx, rules)
+                if (matched.isNotEmpty()) {
+                    applyTagNamesInTransaction(workspaceId, file.id, matched)
+                    taggedFiles++
+                }
+            }
+        }
+        taggedFiles
+    }
 
     suspend fun addFilesToWorkspace(targetWorkspaceId: Long, fileIds: Collection<Long>) =
         withContext(Dispatchers.IO) {

@@ -202,6 +202,26 @@ interface FileDao {
     @Query("SELECT * FROM managed_files")
     suspend fun getAllFiles(): List<ManagedFileEntity>
 
+    @Query(
+        """
+        SELECT f.*
+        FROM workspace_files wf
+        INNER JOIN managed_files f ON f.id = wf.file_id
+        WHERE wf.workspace_id = :workspaceId
+        """
+    )
+    suspend fun getFilesInWorkspace(workspaceId: Long): List<ManagedFileEntity>
+
+    @Query(
+        """
+        SELECT f.file_path
+        FROM workspace_files wf
+        INNER JOIN managed_files f ON f.id = wf.file_id
+        WHERE wf.workspace_id = :workspaceId
+        """
+    )
+    suspend fun getFilePathsInWorkspace(workspaceId: Long): List<String>
+
     @Query("SELECT * FROM managed_files WHERE size_bytes = :sizeBytes AND partial_hash = :partialHash")
     suspend fun findByFingerprint(sizeBytes: Long, partialHash: String): List<ManagedFileEntity>
 

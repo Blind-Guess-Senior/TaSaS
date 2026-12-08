@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -231,5 +232,103 @@ class TaSaSRepositoryTest {
         val groups = repo.observeColorGroups().first()
         assertEquals(1, groups.size)
         assertEquals("Priority", groups.single().name)
+    }
+
+    @Test
+    fun autoTagRulesAreWorkspaceScopedAndRunOnImport() = runTest {
+        val wsA = repo.createWorkspace("Work").getOrThrow()
+        val wsB = repo.createWorkspace("Personal").getOrThrow()
+
+        repo.saveAutoTagRule(
+            AutoTagRuleEntity(
+                workspaceId = wsA,
+                name = "PDFs",
+                isScript = false,
+                matchField = "EXT",
+                matchPattern = "pdf",
+                tagNames = "Document"
+            )
+        ).getOrThrow()
+        repo.saveAutoTagRule(
+            AutoTagRuleEntity(
+                workspaceId = wsA,
+                name = "Invoices",
+                isScript = true,
+                scriptBody = """name contains "Invoice" -> #Finance"""
+            )
+        ).getOrThrow()
+
+        val pdf = File(tempFolder.root, "Invoice_2026.pdf").apply { writeText("pdf-data") }
+        repo.importFiles(wsA, listOf(pdf))
+        repo.importFiles(wsB, listOf(pdf))
+
+        val tagsInA = repo.observeWorkspaceFiles(wsA).first().single().tags.map { it.name }.toSet()
+        val tagsInB = repo.observeWorkspaceFiles(wsB).first().single().tags.map { it.name }.toSet()
+        assertEquals(setOf("Document", "Finance"), tagsInA)
+        assertEquals(emptySet<String>(), tagsInB)
+    }
+
+    @Test
+    fun watchedFolderSyncImportsNewFilesAndAppliesAutoTagRules() = runTest {
+        val ws = repo.createWorkspace("Gallery").getOrThrow()
+        repo.saveAutoTagRule(
+            AutoTagRuleEntity(
+                workspaceId = ws,
+                name = "Photos",
+                isScript = false,
+                matchField = "EXT",
+                matchPattern = "jpg, jpeg",
+                tagNames = "Photo"
+            )
+        ).getOrThrow()
+
+        val watchDir = File(tempFolder.root, "Camera").apply { mkdirs() }
+        val subDir = File(watchDir, "2026").apply { mkdirs() }
+        File(watchDir, "a.jpg").writeText("img1")
+        File(subDir, "b.jpg").writeText("img2")
+
+        repo.addWatchedFolder(ws, watchDir, recursive = true).getOrThrow()
+        val firstSync = repo.syncWatchedFoldersForWorkspace(ws)
+        assertEquals(2, firstSync)
+
+        val filesAfterFirst = repo.observeWorkspaceFiles(ws).first()
+        assertEquals(2, filesAfterFirst.size)
+        assertTrue(filesAfterFirst.all { f -> f.tags.any { it.name == "Photo" } })
+
+        // Second sync with no new files should import 0
+        assertEquals(0, repo.syncWatchedFoldersForWorkspace(ws))
+
+        // New file added later is picked up on next sync
+        File(watchDir, "c.png").writeText("img3")
+        assertEquals(1, repo.syncWatchedFoldersForWorkspace(ws))
+        assertEquals(3, repo.observeWorkspaceFiles(ws).first().size)
+    }
+
+    @Test
+    fun applyAutoTagRulesOnlyAffectsTargetWorkspace() = runTest {
+        val wsA = repo.createWorkspace("A").getOrThrow()
+        val wsB = repo.createWorkspace("B").getOrThrow()
+
+        val fileA = File(tempFolder.root, "report.pdf").apply { writeText("a") }
+        val fileB = File(tempFolder.root, "other.pdf").apply { writeText("b") }
+        repo.importFiles(wsA, listOf(fileA))
+        repo.importFiles(wsB, listOf(fileB))
+
+        repo.saveAutoTagRule(
+            AutoTagRuleEntity(
+                workspaceId = wsA,
+                name = "PDF",
+                isScript = false,
+                matchField = "EXT",
+                matchPattern = "pdf",
+                tagNames = "PDF"
+            )
+        ).getOrThrow()
+
+        val tagged = repo.applyAutoTagRulesToWorkspace(wsA)
+        assertEquals(1, tagged)
+
+        assertEquals(listOf("PDF"), repo.observeWorkspaceFiles(wsA).first().single().tags.map { it.name })
+        assertTrue(repo.observeWorkspaceFiles(wsB).first().single().tags.isEmpty())
     }
 }
