@@ -55,7 +55,8 @@ import java.io.File
 enum class PickerMode {
     IMPORT_FILES,
     RELINK_SINGLE_FILE,
-    PICK_DIRECTORY_FOR_RECOVERY
+    PICK_DIRECTORY_FOR_RECOVERY,
+    PICK_DIRECTORY_FOR_WATCH
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,6 +116,7 @@ fun FilePickerScreen(
             PickerMode.IMPORT_FILES -> R.string.picker_title_import
             PickerMode.RELINK_SINGLE_FILE -> R.string.picker_title_relink
             PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> R.string.picker_title_recovery
+            PickerMode.PICK_DIRECTORY_FOR_WATCH -> R.string.picker_title_watch
         }
     )
 
@@ -176,7 +178,8 @@ fun FilePickerScreen(
                     }
                 }
 
-                PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> {
+                PickerMode.PICK_DIRECTORY_FOR_RECOVERY,
+                PickerMode.PICK_DIRECTORY_FOR_WATCH -> {
                     Surface(tonalElevation = 3.dp) {
                         Row(
                             modifier = Modifier
@@ -192,7 +195,15 @@ fun FilePickerScreen(
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.picker_scan_dir))
+                                Text(
+                                    stringResource(
+                                        if (mode == PickerMode.PICK_DIRECTORY_FOR_WATCH) {
+                                            R.string.picker_watch_dir
+                                        } else {
+                                            R.string.picker_scan_dir
+                                        }
+                                    )
+                                )
                             }
                         }
                     }
@@ -310,7 +321,7 @@ fun FilePickerScreen(
                             },
                             modifier = Modifier.clickable { currentDir = entry }
                         )
-                    } else if (mode != PickerMode.PICK_DIRECTORY_FOR_RECOVERY) {
+                    } else if (mode != PickerMode.PICK_DIRECTORY_FOR_RECOVERY && mode != PickerMode.PICK_DIRECTORY_FOR_WATCH) {
                         val isChecked = entry.absolutePath in selectedPaths
                         val mime = remember(entry.absolutePath) { MimeUtils.detectMimeType(entry) }
                         ListItem(
@@ -362,7 +373,8 @@ fun FilePickerScreen(
                                         onNavigateBack()
                                     }
 
-                                    PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> Unit
+                                    PickerMode.PICK_DIRECTORY_FOR_RECOVERY,
+                                    PickerMode.PICK_DIRECTORY_FOR_WATCH -> Unit
                                 }
                             }
                         )

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
@@ -160,6 +162,28 @@ class MainViewModel(
         SharingStarted.WhileSubscribed(5_000),
         LibraryUiState()
     )
+
+    val watchedFolders: StateFlow<List<WatchedFolderEntity>> =
+        combine(container.dbGeneration, activeWorkspaceFlow) { _, ws -> ws }
+            .flatMapLatest { ws ->
+                if (ws == null) flowOf(emptyList()) else repo.observeWatchedFolders(ws.id)
+            }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                emptyList()
+            )
+
+    val autoTagRules: StateFlow<List<AutoTagRuleEntity>> =
+        combine(container.dbGeneration, activeWorkspaceFlow) { _, ws -> ws }
+            .flatMapLatest { ws ->
+                if (ws == null) flowOf(emptyList()) else repo.observeAutoTagRules(ws.id)
+            }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                emptyList()
+            )
 
     val searchHits: StateFlow<List<GlobalSearchHit>> = combine(
         container.dbGeneration.flatMapLatest { repo.observeAllWorkspaceFiles() },
@@ -557,6 +581,109 @@ class MainViewModel(
                     showMessage(str(R.string.msg_recovered_count, count))
                 } else {
                     showMessage(str(R.string.msg_recovered_none))
+                }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    // --- Automation: Watched folders & Auto-tagging ---
+
+    fun addWatchedFolder(dir: File, recursive: Boolean = true) {
+        val wsId = libraryState.value.activeWorkspace?.id ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repo.addWatchedFolder(wsId, dir, recursive)
+                    .onSuccess {
+                        val imported = repo.syncWatchedFoldersForWorkspace(wsId)
+                        if (imported > 0) {
+                            showMessage(str(R.string.msg_watched_folder_added_imported, imported))
+                        } else {
+                            showMessage(str(R.string.msg_watched_folder_added))
+                        }
+                    }
+                    .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun setWatchedFolderEnabled(id: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setWatchedFolderEnabled(id, enabled)
+        }
+    }
+
+    fun setWatchedFolderRecursive(id: Long, recursive: Boolean) {
+        viewModelScope.launch {
+            repo.setWatchedFolderRecursive(id, recursive)
+        }
+    }
+
+    fun deleteWatchedFolder(id: Long) {
+        viewModelScope.launch {
+            repo.deleteWatchedFolder(id)
+            showMessage(str(R.string.msg_watched_folder_removed))
+        }
+    }
+
+    fun syncWatchedFolders(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) _isBusy.value = true
+            try {
+                val count = if (silent) {
+                    repo.syncAllEnabledWatchedFolders()
+                } else {
+                    val wsId = libraryState.value.activeWorkspace?.id ?: return@launch
+                    repo.syncWatchedFoldersForWorkspace(wsId)
+                }
+                if (count > 0) {
+                    showMessage(str(R.string.msg_sync_imported_count, count))
+                } else if (!silent) {
+                    showMessage(str(R.string.msg_sync_up_to_date))
+                }
+            } finally {
+                if (!silent) _isBusy.value = false
+            }
+        }
+    }
+
+    fun saveAutoTagRule(rule: AutoTagRuleEntity) {
+        val wsId = libraryState.value.activeWorkspace?.id ?: return
+        viewModelScope.launch {
+            val scoped = if (rule.workspaceId == 0L) rule.copy(workspaceId = wsId) else rule
+            repo.saveAutoTagRule(scoped)
+                .onSuccess { showMessage(str(R.string.msg_rule_saved)) }
+                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+        }
+    }
+
+    fun setAutoTagRuleEnabled(id: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAutoTagRuleEnabled(id, enabled)
+        }
+    }
+
+    fun deleteAutoTagRule(id: Long) {
+        viewModelScope.launch {
+            repo.deleteAutoTagRule(id)
+            showMessage(str(R.string.msg_rule_deleted))
+        }
+    }
+
+    fun applyAutoTagRulesToActiveWorkspace() {
+        val wsId = libraryState.value.activeWorkspace?.id ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val count = repo.applyAutoTagRulesToWorkspace(wsId)
+                if (count > 0) {
+                    showMessage(str(R.string.msg_rules_applied_count, count))
+                } else {
+                    showMessage(str(R.string.msg_rules_applied_none))
                 }
             } finally {
                 _isBusy.value = false

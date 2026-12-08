@@ -132,7 +132,37 @@
     <string name="settings_export_backup">Export backup</string>
     <string name="settings_restore_backup">Restore backup</string>
     <string name="settings_recover_missing">Recover missing files</string>
+    <string name="settings_section_automation">Automation</string>
+    <string name="settings_watched_folders">Folder sync</string>
+    <string name="settings_auto_tag">Auto-tagging</string>
     <string name="settings_section_about">About</string>
+
+    <!-- Automation -->
+    <string name="picker_title_watch">Select folder</string>
+    <string name="picker_watch_dir">Select this folder</string>
+    <string name="watched_folders_title">Folder sync</string>
+    <string name="watched_folders_empty">No synced folders yet</string>
+    <string name="watched_folders_sync_now">Sync now</string>
+    <string name="watched_folders_add">Add folder</string>
+    <string name="watched_folders_recursive">Include subfolders</string>
+    <string name="auto_tag_title">Auto-tagging</string>
+    <string name="auto_tag_empty">No rules yet</string>
+    <string name="auto_tag_apply_now">Apply now</string>
+    <string name="auto_tag_add">Add rule</string>
+    <string name="auto_tag_add_gui">Preset rule</string>
+    <string name="auto_tag_add_script">Custom script</string>
+    <string name="auto_tag_edit_rule">Edit rule</string>
+    <string name="auto_tag_rule_name">Rule name</string>
+    <string name="auto_tag_match_field">Condition</string>
+    <string name="auto_tag_field_ext">Extension</string>
+    <string name="auto_tag_field_name">Filename contains</string>
+    <string name="auto_tag_field_path">Path contains</string>
+    <string name="auto_tag_field_mime">MIME prefix</string>
+    <string name="auto_tag_field_size_gt">Size over (MB)</string>
+    <string name="auto_tag_pattern">Match value</string>
+    <string name="auto_tag_tags">Tags (comma separated)</string>
+    <string name="auto_tag_script">Script</string>
+    <string name="auto_tag_script_placeholder">ext in [jpg, png] -> #Image</string>
 
     <!-- Keep Android Open -->
     <string name="keep_android_open_title">Keep Android Open</string>
@@ -156,5 +186,14 @@
     <string name="msg_recovered_none">No matching missing files found</string>
     <string name="msg_backup_exported">Backup exported</string>
     <string name="msg_backup_restored">Backup restored</string>
+    <string name="msg_watched_folder_added">Folder added</string>
+    <string name="msg_watched_folder_added_imported">Folder added, imported %1$d files</string>
+    <string name="msg_watched_folder_removed">Folder removed</string>
+    <string name="msg_sync_imported_count">Synced %1$d new files</string>
+    <string name="msg_sync_up_to_date">Already up to date</string>
+    <string name="msg_rule_saved">Rule saved</string>
+    <string name="msg_rule_deleted">Rule deleted</string>
+    <string name="msg_rules_applied_count">Tagged %1$d files</string>
+    <string name="msg_rules_applied_none">No matching files</string>
     <string name="msg_operation_failed">Operation failed</string>
 </resources>

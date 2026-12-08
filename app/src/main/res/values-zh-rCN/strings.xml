@@ -132,7 +132,37 @@
     <string name="settings_export_backup">导出备份</string>
     <string name="settings_restore_backup">恢复备份</string>
     <string name="settings_recover_missing">找回缺失文件</string>
+    <string name="settings_section_automation">自动化</string>
+    <string name="settings_watched_folders">文件夹同步</string>
+    <string name="settings_auto_tag">自动打标</string>
     <string name="settings_section_about">关于</string>
+
+    <!-- Automation -->
+    <string name="picker_title_watch">选择同步文件夹</string>
+    <string name="picker_watch_dir">选择此文件夹</string>
+    <string name="watched_folders_title">文件夹同步</string>
+    <string name="watched_folders_empty">暂无同步文件夹</string>
+    <string name="watched_folders_sync_now">立即同步</string>
+    <string name="watched_folders_add">添加文件夹</string>
+    <string name="watched_folders_recursive">包含子文件夹</string>
+    <string name="auto_tag_title">自动打标</string>
+    <string name="auto_tag_empty">暂无规则</string>
+    <string name="auto_tag_apply_now">立即应用</string>
+    <string name="auto_tag_add">新建规则</string>
+    <string name="auto_tag_add_gui">预设规则</string>
+    <string name="auto_tag_add_script">自定义脚本</string>
+    <string name="auto_tag_edit_rule">编辑规则</string>
+    <string name="auto_tag_rule_name">规则名称</string>
+    <string name="auto_tag_match_field">匹配条件</string>
+    <string name="auto_tag_field_ext">扩展名</string>
+    <string name="auto_tag_field_name">文件名包含</string>
+    <string name="auto_tag_field_path">路径包含</string>
+    <string name="auto_tag_field_mime">MIME 前缀</string>
+    <string name="auto_tag_field_size_gt">体积大于 (MB)</string>
+    <string name="auto_tag_pattern">匹配值</string>
+    <string name="auto_tag_tags">标签（逗号分隔）</string>
+    <string name="auto_tag_script">脚本内容</string>
+    <string name="auto_tag_script_placeholder">ext in [jpg, png] -> #图片</string>
 
     <!-- Keep Android Open -->
     <string name="keep_android_open_title">Keep Android Open</string>
@@ -156,5 +186,14 @@
     <string name="msg_recovered_none">未找到匹配的缺失文件</string>
     <string name="msg_backup_exported">备份已导出</string>
     <string name="msg_backup_restored">备份已恢复</string>
+    <string name="msg_watched_folder_added">已添加文件夹</string>
+    <string name="msg_watched_folder_added_imported">已添加文件夹，导入 %1$d 个文件</string>
+    <string name="msg_watched_folder_removed">已移除文件夹</string>
+    <string name="msg_sync_imported_count">已同步 %1$d 个新文件</string>
+    <string name="msg_sync_up_to_date">已是最新</string>
+    <string name="msg_rule_saved">规则已保存</string>
+    <string name="msg_rule_deleted">规则已删除</string>
+    <string name="msg_rules_applied_count">已为 %1$d 个文件打标</string>
+    <string name="msg_rules_applied_none">无匹配文件</string>
     <string name="msg_operation_failed">操作失败</string>
 </resources>

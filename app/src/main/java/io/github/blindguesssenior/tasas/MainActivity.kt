@@ -29,12 +29,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.github.blindguesssenior.tasas.ui.screens.AutoTagScreen
 import io.github.blindguesssenior.tasas.ui.screens.FilePickerScreen
 import io.github.blindguesssenior.tasas.ui.screens.LibraryScreen
 import io.github.blindguesssenior.tasas.ui.screens.PermissionScreen
 import io.github.blindguesssenior.tasas.ui.screens.PickerMode
 import io.github.blindguesssenior.tasas.ui.screens.SearchScreen
 import io.github.blindguesssenior.tasas.ui.screens.SettingsScreen
+import io.github.blindguesssenior.tasas.ui.screens.WatchedFoldersScreen
 import io.github.blindguesssenior.tasas.ui.theme.TaSaSTheme
 import io.github.blindguesssenior.tasas.ui.viewmodel.MainViewModel
 import io.github.blindguesssenior.tasas.util.FileActions
@@ -57,9 +59,12 @@ private object Routes {
     const val LIBRARY = "library"
     const val IMPORT_PICKER = "picker/import"
     const val RECOVERY_PICKER = "picker/recovery"
+    const val WATCH_PICKER = "picker/watch"
     const val RELINK_PICKER = "picker/relink/{fileId}"
     const val SEARCH = "search"
     const val SETTINGS = "settings"
+    const val WATCHED_FOLDERS = "automation/watched_folders"
+    const val AUTO_TAG = "automation/auto_tag"
 
     fun relinkPicker(fileId: Long) = "picker/relink/$fileId"
 }
@@ -73,6 +78,8 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
+    val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
+    val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
     var hasStoragePermission by remember { mutableStateOf(FileActions.hasAllFilesAccess()) }
@@ -81,6 +88,9 @@ private fun TaSaSApp(viewModel: MainViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasStoragePermission = FileActions.hasAllFilesAccess()
+                if (hasStoragePermission) {
+                    viewModel.syncWatchedFolders(silent = true)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -219,7 +229,45 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onRestoreBackup = viewModel::restoreDatabaseBackup,
                                 onOpenRecoveryScan = {
                                     navController.navigate(Routes.RECOVERY_PICKER)
+                                },
+                                onOpenWatchedFolders = {
+                                    navController.navigate(Routes.WATCHED_FOLDERS)
+                                },
+                                onOpenAutoTag = {
+                                    navController.navigate(Routes.AUTO_TAG)
                                 }
+                            )
+                        }
+
+                        composable(Routes.WATCHED_FOLDERS) {
+                            WatchedFoldersScreen(
+                                folders = watchedFolders,
+                                onNavigateBack = { navController.popBackStack() },
+                                onAddFolder = { navController.navigate(Routes.WATCH_PICKER) },
+                                onSyncNow = { viewModel.syncWatchedFolders(silent = false) },
+                                onSetEnabled = viewModel::setWatchedFolderEnabled,
+                                onSetRecursive = viewModel::setWatchedFolderRecursive,
+                                onDelete = viewModel::deleteWatchedFolder
+                            )
+                        }
+
+                        composable(Routes.WATCH_PICKER) {
+                            FilePickerScreen(
+                                mode = PickerMode.PICK_DIRECTORY_FOR_WATCH,
+                                onNavigateBack = { navController.popBackStack() },
+                                onFilesPicked = {},
+                                onDirectoryPicked = { dir -> viewModel.addWatchedFolder(dir) }
+                            )
+                        }
+
+                        composable(Routes.AUTO_TAG) {
+                            AutoTagScreen(
+                                rules = autoTagRules,
+                                onNavigateBack = { navController.popBackStack() },
+                                onSaveRule = viewModel::saveAutoTagRule,
+                                onSetEnabled = viewModel::setAutoTagRuleEnabled,
+                                onDeleteRule = viewModel::deleteAutoTagRule,
+                                onApplyNow = viewModel::applyAutoTagRulesToActiveWorkspace
                             )
                         }
                     }
