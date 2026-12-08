@@ -16,16 +16,34 @@ import java.io.File
  */
 object VideoFrameLoader {
     private val cache = object : LruCache<String, Bitmap>(32 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
 
-    fun getCached(filePath: String, timestampMs: Long?, maxWidth: Int = 360): Bitmap? {
-        return cache.get(cacheKey(filePath, timestampMs, maxWidth))
+    fun clearCache() {
+        cache.evictAll()
     }
 
-    fun putCached(filePath: String, timestampMs: Long?, source: Bitmap, maxWidth: Int = 360) {
-        val safe = ensureSoftwareBitmap(source, maxWidth, maxWidth)
-        cache.put(cacheKey(filePath, timestampMs, maxWidth), safe)
+    fun getCached(
+        filePath: String,
+        timestampMs: Long?,
+        maxWidth: Int = 360,
+        maxHeight: Int = 360,
+        lastModified: Long = 0L
+    ): Bitmap? {
+        return cache.get(cacheKey(filePath, timestampMs, maxWidth, maxHeight, lastModified))
+    }
+
+    fun putCached(
+        filePath: String,
+        timestampMs: Long?,
+        source: Bitmap,
+        maxWidth: Int = 360,
+        maxHeight: Int = 360,
+        lastModified: Long = 0L
+    ) {
+        val safe = ensureSoftwareBitmap(source, maxWidth, maxHeight, recycleOriginal = false)
+        cache.put(cacheKey(filePath, timestampMs, maxWidth, maxHeight, lastModified), safe)
     }
 
     suspend fun getDurationMs(filePath: String): Long = withContext(Dispatchers.IO) {
@@ -50,14 +68,16 @@ object VideoFrameLoader {
         timestampMs: Long?,
         maxWidth: Int = 360,
         maxHeight: Int = 360,
+        lastModified: Long = 0L,
         useCache: Boolean = true
     ): Bitmap? = withContext(Dispatchers.IO) {
-        val key = cacheKey(filePath, timestampMs, maxWidth)
+        val file = File(filePath)
+        val effectiveMod = if (lastModified > 0L) lastModified else file.lastModified()
+        val key = cacheKey(filePath, timestampMs, maxWidth, maxHeight, effectiveMod)
         if (useCache) {
             cache.get(key)?.let { return@withContext it }
         }
 
-        val file = File(filePath)
         if (!file.exists() || !file.isFile) return@withContext null
 
         val rawBitmap = runCatching {
@@ -117,16 +137,23 @@ object VideoFrameLoader {
             }
         }.getOrNull() ?: return@withContext null
 
-        val safeBitmap = ensureSoftwareBitmap(rawBitmap, maxWidth, maxHeight)
+        val safeBitmap = ensureSoftwareBitmap(rawBitmap, maxWidth, maxHeight, recycleOriginal = true)
         if (useCache) {
             cache.put(key, safeBitmap)
         }
         safeBitmap
     }
 
-    private fun ensureSoftwareBitmap(src: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+    private fun ensureSoftwareBitmap(
+        src: Bitmap,
+        maxWidth: Int,
+        maxHeight: Int,
+        recycleOriginal: Boolean
+    ): Bitmap {
         var bmp = if (src.config == Bitmap.Config.HARDWARE) {
-            src.copy(Bitmap.Config.ARGB_8888, false)
+            val copied = src.copy(Bitmap.Config.ARGB_8888, false)
+            if (recycleOriginal) src.recycle()
+            copied
         } else {
             src
         }
@@ -139,7 +166,7 @@ object VideoFrameLoader {
             val w = (bmp.width * scale).toInt().coerceAtLeast(1)
             val h = (bmp.height * scale).toInt().coerceAtLeast(1)
             val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
-            if (scaled !== bmp && bmp !== src) {
+            if (scaled !== bmp && (bmp !== src || recycleOriginal)) {
                 bmp.recycle()
             }
             bmp = scaled
@@ -147,7 +174,13 @@ object VideoFrameLoader {
         return bmp
     }
 
-    private fun cacheKey(filePath: String, timestampMs: Long?, maxWidth: Int): String {
-        return "$filePath@${timestampMs ?: -1L}@$maxWidth"
+    private fun cacheKey(
+        filePath: String,
+        timestampMs: Long?,
+        maxWidth: Int,
+        maxHeight: Int,
+        lastModified: Long
+    ): String {
+        return "$filePath@$lastModified@${timestampMs ?: -1L}@${maxWidth}x$maxHeight"
     }
 }
