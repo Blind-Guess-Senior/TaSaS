@@ -78,6 +78,8 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
+    val allColorGroups by viewModel.allColorGroups.collectAsStateWithLifecycle()
+    val kaoDismissedForSession by viewModel.kaoDismissedForSession.collectAsStateWithLifecycle()
     val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
     val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
@@ -131,15 +133,26 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         composable(Routes.LIBRARY) {
                             LibraryScreen(
                                 state = libraryState,
-                                onOpenImportPicker = { navController.navigate(Routes.IMPORT_PICKER) },
+                                onOpenImportPicker = {
+                                    viewModel.dismissKeepAndroidOpenForSession()
+                                    navController.navigate(Routes.IMPORT_PICKER)
+                                },
                                 onOpenRelinkPicker = { fileId ->
+                                    viewModel.dismissKeepAndroidOpenForSession()
                                     navController.navigate(Routes.relinkPicker(fileId))
                                 },
                                 onOpenRecoveryScanPicker = {
+                                    viewModel.dismissKeepAndroidOpenForSession()
                                     navController.navigate(Routes.RECOVERY_PICKER)
                                 },
-                                onOpenSearch = { navController.navigate(Routes.SEARCH) },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenSearch = {
+                                    viewModel.dismissKeepAndroidOpenForSession()
+                                    navController.navigate(Routes.SEARCH)
+                                },
+                                onOpenSettings = {
+                                    viewModel.dismissKeepAndroidOpenForSession()
+                                    navController.navigate(Routes.SETTINGS)
+                                },
                                 onSelectWorkspace = viewModel::selectWorkspace,
                                 onCreateWorkspace = viewModel::createWorkspace,
                                 onRenameWorkspace = viewModel::renameWorkspace,
@@ -158,11 +171,15 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onCreateOrAttachTag = viewModel::createTagInActiveWorkspace,
                                 onUpdateTag = viewModel::updateTag,
                                 onRemoveTagFromWorkspace = viewModel::removeTagFromActiveWorkspace,
-                                onSetTagDisplayMode = viewModel::setTagDisplayMode,
+                                onSetTagSortOrder = viewModel::setTagSortOrder,
+                                onSetTagGroupByColor = viewModel::setTagGroupByColor,
                                 onCreateColorGroup = viewModel::createColorGroup,
+                                onUpdateColorGroup = viewModel::updateColorGroup,
                                 onDeleteColorGroup = viewModel::deleteColorGroup,
                                 onSetFileTags = viewModel::setFileTags,
                                 onBatchApplyTagChanges = viewModel::batchApplyTagChanges,
+                                kaoDismissedForSession = kaoDismissedForSession,
+                                onDismissKeepAndroidOpenForSession = viewModel::dismissKeepAndroidOpenForSession,
                                 onDismissKeepAndroidOpen = viewModel::dismissKeepAndroidOpen
                             )
                         }
@@ -203,11 +220,16 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 searchState = searchState,
                                 workspaceTags = libraryState.workspaceTags,
                                 allGlobalTags = libraryState.allGlobalTags,
-                                colorGroups = libraryState.colorGroups,
+                                workspaceColorGroups = libraryState.colorGroups,
+                                allColorGroups = allColorGroups,
                                 wallpaperTagColors = preferences.wallpaperTagColors,
+                                showColorGroupNames = preferences.showColorGroupNames,
                                 hits = searchHits,
                                 alwaysAskOpenWith = preferences.alwaysAskOpenWith,
-                                onNavigateBack = { navController.popBackStack() },
+                                onNavigateBack = {
+                                    viewModel.resetSearchState()
+                                    navController.popBackStack()
+                                },
                                 onQueryChange = viewModel::updateSearchScreenQuery,
                                 onToggleTag = viewModel::toggleSearchScreenTag,
                                 onToggleColorKey = viewModel::toggleSearchColorKey,
@@ -223,6 +245,7 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetDynamicColor = viewModel::setDynamicColor,
                                 onSetWallpaperTagColors = viewModel::setWallpaperTagColors,
+                                onSetShowColorGroupNames = viewModel::setShowColorGroupNames,
                                 onSetFileTapAction = viewModel::setFileTapAction,
                                 onSetAlwaysAskOpenWith = viewModel::setAlwaysAskOpenWith,
                                 onExportBackup = viewModel::exportDatabaseBackup,

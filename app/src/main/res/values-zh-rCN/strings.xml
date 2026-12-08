@@ -82,23 +82,28 @@
     <string name="tag_manager_title">标签 · %1$s</string>
     <string name="tag_new">新建标签</string>
     <string name="tag_edit">编辑标签</string>
-    <string name="tag_no_color">无颜色</string>
     <string name="tag_custom_color">自选颜色</string>
-    <string name="tag_display_name">按名称</string>
-    <string name="tag_display_color_sort">按颜色排序</string>
-    <string name="tag_display_color_group">按颜色分组</string>
+    <string name="tag_sort_name">按名称</string>
+    <string name="tag_sort_color">按颜色</string>
+    <string name="tag_sort_created">按创建时间</string>
+    <string name="tag_sort_updated">按修改时间</string>
+    <string name="tag_group_by_color">按颜色分组</string>
     <string name="color_picker_hue">色相</string>
     <string name="color_picker_saturation">饱和度</string>
     <string name="color_picker_value">明度</string>
     <string name="color_group_title">标签组</string>
     <string name="color_group_new">新建分组</string>
+    <string name="color_group_edit">编辑分组</string>
     <string name="color_group_name_label">分组名称</string>
-    <string name="settings_wallpaper_tag_colors">标签使用壁纸取色</string>
+    <string name="color_group_default_name">分组 %1$d</string>
+    <string name="settings_wallpaper_tag_colors">内置标签组使用壁纸取色</string>
+    <string name="settings_show_color_group_names">显示标签组名称</string>
     <string name="video_frame_section_title">视频帧标记</string>
     <string name="video_frame_picker_title">绑定视频帧 · %1$s</string>
     <string name="video_frame_bind">绑定到此帧</string>
     <string name="video_frame_clear">清除帧标记</string>
     <string name="video_frame_unset">未绑定</string>
+    <string name="video_frame_unsupported">暂不支持预览此视频编码</string>
 
     <!-- File Picker -->
     <string name="picker_title_import">导入</string>
@@ -134,7 +139,7 @@
     <string name="settings_recover_missing">找回缺失文件</string>
     <string name="settings_section_automation">自动化</string>
     <string name="settings_watched_folders">文件夹同步</string>
-    <string name="settings_auto_tag">自动打标</string>
+    <string name="settings_auto_tag">自动附加标签</string>
     <string name="settings_section_about">关于</string>
 
     <!-- Automation -->
@@ -145,7 +150,7 @@
     <string name="watched_folders_sync_now">立即同步</string>
     <string name="watched_folders_add">添加文件夹</string>
     <string name="watched_folders_recursive">包含子文件夹</string>
-    <string name="auto_tag_title">自动打标</string>
+    <string name="auto_tag_title">自动附加标签</string>
     <string name="auto_tag_empty">暂无规则</string>
     <string name="auto_tag_apply_now">立即应用</string>
     <string name="auto_tag_add">新建规则</string>
@@ -156,7 +161,9 @@
     <string name="auto_tag_match_field">匹配条件</string>
     <string name="auto_tag_field_ext">扩展名</string>
     <string name="auto_tag_field_name">文件名包含</string>
+    <string name="auto_tag_field_name_regex">文件名正则</string>
     <string name="auto_tag_field_path">路径包含</string>
+    <string name="auto_tag_field_path_regex">路径正则</string>
     <string name="auto_tag_field_mime">MIME 前缀</string>
     <string name="auto_tag_field_size_gt">体积大于 (MB)</string>
     <string name="auto_tag_pattern">匹配值</string>

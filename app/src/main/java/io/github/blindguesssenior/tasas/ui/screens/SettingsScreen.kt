@@ -58,6 +58,7 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSetWallpaperTagColors: (Boolean) -> Unit,
+    onSetShowColorGroupNames: (Boolean) -> Unit,
     onSetFileTapAction: (FileTapAction) -> Unit,
     onSetAlwaysAskOpenWith: (Boolean) -> Unit,
     onExportBackup: (Uri) -> Unit,
@@ -136,6 +137,15 @@ fun SettingsScreen(
                     Switch(
                         checked = preferences.wallpaperTagColors,
                         onCheckedChange = onSetWallpaperTagColors
+                    )
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_show_color_group_names)) },
+                trailingContent = {
+                    Switch(
+                        checked = preferences.showColorGroupNames,
+                        onCheckedChange = onSetShowColorGroupNames
                     )
                 }
             )

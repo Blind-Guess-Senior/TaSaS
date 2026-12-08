@@ -93,8 +93,8 @@ import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
-import io.github.blindguesssenior.tasas.data.repository.TagDisplayMode
 import io.github.blindguesssenior.tasas.data.repository.TagItem
+import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
 import io.github.blindguesssenior.tasas.ui.components.AddToWorkspaceDialog
 import io.github.blindguesssenior.tasas.ui.components.BatchTagSheet
@@ -135,11 +135,15 @@ fun LibraryScreen(
     onCreateOrAttachTag: (String, Int?, Long?, (Long) -> Unit) -> Unit,
     onUpdateTag: (Long, String, Int, Long?) -> Unit,
     onRemoveTagFromWorkspace: (Long) -> Unit,
-    onSetTagDisplayMode: (TagDisplayMode) -> Unit,
-    onCreateColorGroup: (String, Int, Int, (Long) -> Unit) -> Unit,
+    onSetTagSortOrder: (TagSortOrder) -> Unit,
+    onSetTagGroupByColor: (Boolean) -> Unit,
+    onCreateColorGroup: (String, Int, (Long) -> Unit) -> Unit,
+    onUpdateColorGroup: (Long, String, Int) -> Unit,
     onDeleteColorGroup: (Long) -> Unit,
     onSetFileTags: (Long, List<Long>, Map<Long, Long?>) -> Unit,
     onBatchApplyTagChanges: (Collection<Long>, Collection<Long>, Collection<Long>) -> Unit,
+    kaoDismissedForSession: Boolean,
+    onDismissKeepAndroidOpenForSession: () -> Unit,
     onDismissKeepAndroidOpen: () -> Unit
 ) {
     val context = LocalContext.current
@@ -153,7 +157,6 @@ fun LibraryScreen(
     var showTagManagerSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showSelectionMenu by remember { mutableStateOf(false) }
-    var hideKaoForSession by remember { mutableStateOf(false) }
     var taggingFileId by remember { mutableStateOf<Long?>(null) }
     var showBatchTagSheet by remember { mutableStateOf(false) }
     var addToWorkspaceFileIds by remember { mutableStateOf<Collection<Long>?>(null) }
@@ -467,7 +470,7 @@ fun LibraryScreen(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
-                if (!state.preferences.keepAndroidOpenDismissed && !hideKaoForSession) {
+                if (!state.preferences.keepAndroidOpenDismissed && !kaoDismissedForSession) {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         modifier = Modifier.fillMaxWidth()
@@ -493,7 +496,7 @@ fun LibraryScreen(
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                 }
-                                IconButton(onClick = { hideKaoForSession = true }) {
+                                IconButton(onClick = onDismissKeepAndroidOpenForSession) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = stringResource(R.string.action_close),
@@ -813,14 +816,18 @@ fun LibraryScreen(
             workspaceName = state.activeWorkspace?.name.orEmpty(),
             workspaceTags = state.workspaceTags,
             colorGroups = state.colorGroups,
-            tagDisplayMode = state.preferences.tagDisplayMode,
+            tagSortOrder = state.preferences.tagSortOrder,
+            tagGroupByColor = state.preferences.tagGroupByColor,
             wallpaperTagColors = wallpaperColors,
+            showColorGroupNames = state.preferences.showColorGroupNames,
             onDismiss = { showTagManagerSheet = false },
-            onSetDisplayMode = onSetTagDisplayMode,
+            onSetSortOrder = onSetTagSortOrder,
+            onSetGroupByColor = onSetTagGroupByColor,
             onCreateTag = { name, color, groupId -> onCreateOrAttachTag(name, color, groupId) {} },
             onUpdateTag = onUpdateTag,
             onRemoveTagFromWorkspace = onRemoveTagFromWorkspace,
             onCreateColorGroup = onCreateColorGroup,
+            onUpdateColorGroup = onUpdateColorGroup,
             onDeleteColorGroup = onDeleteColorGroup
         )
     }
@@ -829,9 +836,9 @@ fun LibraryScreen(
         SingleFileTagSheet(
             file = file,
             workspaceTags = state.workspaceTags,
-            allGlobalTags = state.allGlobalTags,
             colorGroups = state.colorGroups,
             wallpaperTagColors = wallpaperColors,
+            showColorGroupNames = state.preferences.showColorGroupNames,
             onDismiss = { taggingFileId = null },
             onCreateOrAttachTag = onCreateOrAttachTag,
             onCommitChanges = { tagIds, timestamps -> onSetFileTags(file.id, tagIds, timestamps) }
@@ -845,6 +852,7 @@ fun LibraryScreen(
             workspaceTags = state.workspaceTags,
             colorGroups = state.colorGroups,
             wallpaperTagColors = wallpaperColors,
+            showColorGroupNames = state.preferences.showColorGroupNames,
             onDismiss = { showBatchTagSheet = false },
             onCreateOrAttachTag = onCreateOrAttachTag,
             onCommitBatch = { toAdd, toRemove ->

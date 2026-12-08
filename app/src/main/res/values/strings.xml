@@ -82,23 +82,28 @@
     <string name="tag_manager_title">Tags · %1$s</string>
     <string name="tag_new">New tag</string>
     <string name="tag_edit">Edit tag</string>
-    <string name="tag_no_color">No color</string>
     <string name="tag_custom_color">Custom</string>
-    <string name="tag_display_name">Name</string>
-    <string name="tag_display_color_sort">Color</string>
-    <string name="tag_display_color_group">Group</string>
+    <string name="tag_sort_name">Name</string>
+    <string name="tag_sort_color">Color</string>
+    <string name="tag_sort_created">Date created</string>
+    <string name="tag_sort_updated">Date modified</string>
+    <string name="tag_group_by_color">Group by color</string>
     <string name="color_picker_hue">Hue</string>
     <string name="color_picker_saturation">Saturation</string>
     <string name="color_picker_value">Brightness</string>
     <string name="color_group_title">Tag group</string>
     <string name="color_group_new">New group</string>
+    <string name="color_group_edit">Edit group</string>
     <string name="color_group_name_label">Group name</string>
-    <string name="settings_wallpaper_tag_colors">Wallpaper tag colors</string>
+    <string name="color_group_default_name">Group %1$d</string>
+    <string name="settings_wallpaper_tag_colors">Wallpaper colors for built-in groups</string>
+    <string name="settings_show_color_group_names">Show tag group names</string>
     <string name="video_frame_section_title">Video frame tags</string>
     <string name="video_frame_picker_title">Bind frame · %1$s</string>
     <string name="video_frame_bind">Bind frame</string>
     <string name="video_frame_clear">Clear frame</string>
     <string name="video_frame_unset">No frame</string>
+    <string name="video_frame_unsupported">Cannot preview this video codec</string>
 
     <!-- File Picker -->
     <string name="picker_title_import">Import</string>
@@ -156,7 +161,9 @@
     <string name="auto_tag_match_field">Condition</string>
     <string name="auto_tag_field_ext">Extension</string>
     <string name="auto_tag_field_name">Filename contains</string>
+    <string name="auto_tag_field_name_regex">Filename regex</string>
     <string name="auto_tag_field_path">Path contains</string>
+    <string name="auto_tag_field_path_regex">Path regex</string>
     <string name="auto_tag_field_mime">MIME prefix</string>
     <string name="auto_tag_field_size_gt">Size over (MB)</string>
     <string name="auto_tag_pattern">Match value</string>
