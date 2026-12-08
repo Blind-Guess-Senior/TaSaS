@@ -6,16 +6,21 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
-import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
 import kotlinx.coroutines.flow.Flow
 
 data class TagWithCount(
     val id: Long,
+    @ColumnInfo(name = "workspace_id")
+    val workspaceId: Long,
     val name: String,
     @ColumnInfo(name = "color_argb")
     val colorArgb: Int,
     @ColumnInfo(name = "color_group_id")
     val colorGroupId: Long?,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
     @ColumnInfo(name = "file_count")
     val fileCount: Int
 )
@@ -23,41 +28,35 @@ data class TagWithCount(
 @Dao
 interface TagDao {
 
-    /**
-     * Strictly returns ONLY tags registered in [workspaceId], preventing tag pollution
-     * from other workspaces.
-     */
     @Query(
         """
-        SELECT t.id, t.name, t.color_argb, t.color_group_id, COUNT(wft.file_id) AS file_count
-        FROM workspace_tags wt
-        INNER JOIN tags t ON t.id = wt.tag_id
+        SELECT t.id, t.workspace_id, t.name, t.color_argb, t.color_group_id, t.created_at, t.updated_at,
+               COUNT(wft.file_id) AS file_count
+        FROM tags t
         LEFT JOIN workspace_file_tags wft
-            ON wft.workspace_id = wt.workspace_id AND wft.tag_id = wt.tag_id
-        WHERE wt.workspace_id = :workspaceId
+            ON wft.workspace_id = t.workspace_id AND wft.tag_id = t.id
+        WHERE t.workspace_id = :workspaceId
         GROUP BY t.id
         ORDER BY t.name COLLATE NOCASE ASC
         """
     )
     fun observeWorkspaceTagsWithCount(workspaceId: Long): Flow<List<TagWithCount>>
 
-    /**
-     * Returns all global tags across workspaces (used for global cross-workspace search
-     * and tag name auto-completion).
-     */
     @Query(
         """
-        SELECT t.id, t.name, t.color_argb, t.color_group_id, COUNT(wft.file_id) AS file_count
+        SELECT t.id, t.workspace_id, t.name, t.color_argb, t.color_group_id, t.created_at, t.updated_at,
+               COUNT(wft.file_id) AS file_count
         FROM tags t
-        LEFT JOIN workspace_file_tags wft ON wft.tag_id = t.id
+        LEFT JOIN workspace_file_tags wft
+            ON wft.workspace_id = t.workspace_id AND wft.tag_id = t.id
         GROUP BY t.id
         ORDER BY t.name COLLATE NOCASE ASC
         """
     )
     fun observeAllTagsWithCount(): Flow<List<TagWithCount>>
 
-    @Query("SELECT * FROM tags WHERE name = :name COLLATE NOCASE LIMIT 1")
-    suspend fun findByName(name: String): TagEntity?
+    @Query("SELECT * FROM tags WHERE workspace_id = :workspaceId AND name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun findByNameInWorkspace(workspaceId: Long, name: String): TagEntity?
 
     @Query("SELECT * FROM tags WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): TagEntity?
@@ -65,24 +64,29 @@ interface TagDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTag(tag: TagEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertWorkspaceTag(workspaceTag: WorkspaceTagEntity)
+    @Query(
+        "UPDATE tags SET name = :name, color_argb = :colorArgb, color_group_id = :colorGroupId, updated_at = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateTag(
+        id: Long,
+        name: String,
+        colorArgb: Int,
+        colorGroupId: Long?,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
-    @Query("UPDATE tags SET name = :name, color_argb = :colorArgb, color_group_id = :colorGroupId WHERE id = :id")
-    suspend fun updateTag(id: Long, name: String, colorArgb: Int, colorGroupId: Long?)
+    @Query("SELECT DISTINCT color_argb FROM tags WHERE workspace_id = :workspaceId AND color_group_id IS NULL AND color_argb != 0")
+    suspend fun getDistinctUnassignedColors(workspaceId: Long): List<Int>
 
-    @Query("DELETE FROM workspace_tags WHERE workspace_id = :workspaceId AND tag_id = :tagId")
-    suspend fun deleteWorkspaceTag(workspaceId: Long, tagId: Long)
+    @Query("UPDATE tags SET color_group_id = :groupId WHERE workspace_id = :workspaceId AND color_group_id IS NULL AND color_argb = :colorArgb")
+    suspend fun linkUnassignedTagsByColor(workspaceId: Long, colorArgb: Int, groupId: Long)
+
+    @Query("UPDATE tags SET color_argb = 0 WHERE color_group_id = :groupId")
+    suspend fun clearColorArgbForGroup(groupId: Long)
 
     @Query("DELETE FROM workspace_file_tags WHERE workspace_id = :workspaceId AND tag_id = :tagId")
     suspend fun deleteWorkspaceFileTagsForTag(workspaceId: Long, tagId: Long)
 
-    @Query(
-        """
-        DELETE FROM tags
-        WHERE id NOT IN (SELECT DISTINCT tag_id FROM workspace_tags)
-          AND id NOT IN (SELECT DISTINCT tag_id FROM workspace_file_tags)
-        """
-    )
-    suspend fun deleteOrphanTags()
+    @Query("DELETE FROM tags WHERE id = :tagId AND workspace_id = :workspaceId")
+    suspend fun deleteTagInWorkspace(workspaceId: Long, tagId: Long)
 }

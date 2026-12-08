@@ -15,14 +15,21 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 enum class FileTapAction { OPEN_FILE, EDIT_TAGS }
 
-enum class TagDisplayMode { NAME, COLOR_SORT, COLOR_GROUP }
+enum class TagSortOrder {
+    NAME_ASC,
+    COLOR,
+    CREATED_DESC,
+    UPDATED_DESC
+}
 
 data class ColorGroupItem(
     val id: Long,
+    val workspaceId: Long = 0L,
     val name: String,
     val colorArgb: Int,
     val dynamicSlot: Int,
-    val sortOrder: Int
+    val isBuiltin: Boolean = false,
+    val sortOrder: Int = 0
 )
 
 data class WorkspaceItem(
@@ -38,7 +45,10 @@ data class TagItem(
     val colorArgb: Int,
     val fileCount: Int = 0,
     val timestampMs: Long? = null,
-    val colorGroupId: Long? = null
+    val colorGroupId: Long? = null,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val workspaceId: Long = 0L
 )
 
 data class FileItem(
@@ -69,19 +79,28 @@ data class UserPreferences(
     val fileTapAction: FileTapAction = FileTapAction.OPEN_FILE,
     val alwaysAskOpenWith: Boolean = false,
     val keepAndroidOpenDismissed: Boolean = false,
-    val tagDisplayMode: TagDisplayMode = TagDisplayMode.NAME,
-    val wallpaperTagColors: Boolean = false
+    val tagSortOrder: TagSortOrder = TagSortOrder.NAME_ASC,
+    val tagGroupByColor: Boolean = false,
+    val wallpaperTagColors: Boolean = false,
+    val showColorGroupNames: Boolean = false
 )
 
 object TagColorPalette {
     const val NO_COLOR: Int = 0
 
-    val colors: List<Int> = listOf(
+    /**
+     * The 5 built-in default color groups (and the only 5 groups that pull dynamic
+     * wallpaper colors when [UserPreferences.wallpaperTagColors] is enabled).
+     */
+    val defaultGroupColors: List<Int> = listOf(
         0xFF2E7D32.toInt(), // Forest Green
         0xFF1565C0.toInt(), // Ocean Blue
         0xFFC62828.toInt(), // Crimson
         0xFFEF6C00.toInt(), // Amber Orange
-        0xFF6A1B9A.toInt(), // Deep Purple
+        0xFF6A1B9A.toInt()  // Deep Purple
+    )
+
+    val colors: List<Int> = defaultGroupColors + listOf(
         0xFF00838F.toInt(), // Teal
         0xFFAD1457.toInt(), // Magenta
         0xFF4E342E.toInt(), // Warm Brown

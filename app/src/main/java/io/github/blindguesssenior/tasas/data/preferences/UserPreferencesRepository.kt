@@ -10,7 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
-import io.github.blindguesssenior.tasas.data.repository.TagDisplayMode
+import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
@@ -30,8 +30,10 @@ class UserPreferencesRepository(private val context: Context) {
         val FILE_TAP_ACTION = stringPreferencesKey("file_tap_action")
         val ALWAYS_ASK_OPEN_WITH = booleanPreferencesKey("always_ask_open_with")
         val KEEP_ANDROID_OPEN_DISMISSED = booleanPreferencesKey("keep_android_open_dismissed")
-        val TAG_DISPLAY_MODE = stringPreferencesKey("tag_display_mode")
+        val TAG_SORT_ORDER = stringPreferencesKey("tag_sort_order")
+        val TAG_GROUP_BY_COLOR = booleanPreferencesKey("tag_group_by_color")
         val WALLPAPER_TAG_COLORS = booleanPreferencesKey("wallpaper_tag_colors")
+        val SHOW_COLOR_GROUP_NAMES = booleanPreferencesKey("show_color_group_names")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -52,10 +54,12 @@ class UserPreferencesRepository(private val context: Context) {
                 ?: FileTapAction.OPEN_FILE,
             alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: false,
             keepAndroidOpenDismissed = prefs[Keys.KEEP_ANDROID_OPEN_DISMISSED] ?: false,
-            tagDisplayMode = prefs[Keys.TAG_DISPLAY_MODE]
-                ?.let { runCatching { TagDisplayMode.valueOf(it) }.getOrNull() }
-                ?: TagDisplayMode.NAME,
-            wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: false
+            tagSortOrder = prefs[Keys.TAG_SORT_ORDER]
+                ?.let { runCatching { TagSortOrder.valueOf(it) }.getOrNull() }
+                ?: TagSortOrder.NAME_ASC,
+            tagGroupByColor = prefs[Keys.TAG_GROUP_BY_COLOR] ?: false,
+            wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: false,
+            showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: false
         )
     }
 
@@ -91,11 +95,24 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.KEEP_ANDROID_OPEN_DISMISSED] = true }
     }
 
-    suspend fun setTagDisplayMode(mode: TagDisplayMode) {
-        context.dataStore.edit { it[Keys.TAG_DISPLAY_MODE] = mode.name }
+    suspend fun setTagSortOrder(order: TagSortOrder) {
+        context.dataStore.edit { it[Keys.TAG_SORT_ORDER] = order.name }
+    }
+
+    suspend fun setTagGroupByColor(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TAG_GROUP_BY_COLOR] = enabled }
     }
 
     suspend fun setWallpaperTagColors(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.WALLPAPER_TAG_COLORS] = enabled }
+        context.dataStore.edit {
+            it[Keys.WALLPAPER_TAG_COLORS] = enabled
+            if (enabled) {
+                it[Keys.SHOW_COLOR_GROUP_NAMES] = true
+            }
+        }
+    }
+
+    suspend fun setShowColorGroupNames(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_COLOR_GROUP_NAMES] = enabled }
     }
 }

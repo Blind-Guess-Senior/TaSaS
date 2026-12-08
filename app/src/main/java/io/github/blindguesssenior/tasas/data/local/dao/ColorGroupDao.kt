@@ -10,14 +10,17 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ColorGroupDao {
 
-    @Query("SELECT * FROM color_groups ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM color_groups WHERE workspace_id = :workspaceId ORDER BY is_builtin DESC, sort_order ASC, id ASC")
+    fun observeByWorkspace(workspaceId: Long): Flow<List<ColorGroupEntity>>
+
+    @Query("SELECT * FROM color_groups ORDER BY is_builtin DESC, sort_order ASC, id ASC")
     fun observeAll(): Flow<List<ColorGroupEntity>>
+
+    @Query("SELECT * FROM color_groups WHERE workspace_id = :workspaceId ORDER BY is_builtin DESC, sort_order ASC, id ASC")
+    suspend fun getByWorkspace(workspaceId: Long): List<ColorGroupEntity>
 
     @Query("SELECT * FROM color_groups WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ColorGroupEntity?
-
-    @Query("SELECT COUNT(*) FROM color_groups")
-    suspend fun count(): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(group: ColorGroupEntity): Long
@@ -25,6 +28,6 @@ interface ColorGroupDao {
     @Query("UPDATE color_groups SET name = :name, color_argb = :colorArgb, dynamic_slot = :dynamicSlot WHERE id = :id")
     suspend fun update(id: Long, name: String, colorArgb: Int, dynamicSlot: Int)
 
-    @Query("DELETE FROM color_groups WHERE id = :id")
+    @Query("DELETE FROM color_groups WHERE id = :id AND is_builtin = 0")
     suspend fun deleteById(id: Long)
 }

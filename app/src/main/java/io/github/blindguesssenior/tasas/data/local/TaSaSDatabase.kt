@@ -19,7 +19,6 @@ import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
-import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
 
 @Database(
     entities = [
@@ -27,13 +26,12 @@ import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
         ManagedFileEntity::class,
         WorkspaceFileEntity::class,
         TagEntity::class,
-        WorkspaceTagEntity::class,
         WorkspaceFileTagEntity::class,
         ColorGroupEntity::class,
         WatchedFolderEntity::class,
         AutoTagRuleEntity::class
     ],
-    version = 4,
+    version = 3,
     exportSchema = true
 )
 abstract class TaSaSDatabase : RoomDatabase() {
@@ -54,33 +52,106 @@ abstract class TaSaSDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migrates v0.2.0 / v0.2.1 (schema v2) cleanly to schema v3:
+         * - Everything lives strictly under a workspace (`color_groups`, `tags`, `watched_folders`, `auto_tag_rules`).
+         * - Preserves all existing tags, colors, and file-tag bindings (including timestamps) per workspace.
+         */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                // 1) Workspace-scoped color groups
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `color_groups` (
                         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `workspace_id` INTEGER NOT NULL,
                         `name` TEXT NOT NULL COLLATE NOCASE,
                         `color_argb` INTEGER NOT NULL DEFAULT 0,
-                        `dynamic_slot` INTEGER NOT NULL DEFAULT 0,
-                        `sort_order` INTEGER NOT NULL DEFAULT 0
+                        `dynamic_slot` INTEGER NOT NULL DEFAULT -1,
+                        `is_builtin` INTEGER NOT NULL DEFAULT 0,
+                        `sort_order` INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
                     )
                     """.trimIndent()
                 )
                 db.execSQL(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_color_groups_name` ON `color_groups` (`name`)"
+                    "CREATE INDEX IF NOT EXISTS `index_color_groups_workspace_id` ON `color_groups` (`workspace_id`)"
                 )
-                db.execSQL(
-                    "ALTER TABLE `tags` ADD COLUMN `color_group_id` INTEGER DEFAULT NULL REFERENCES `color_groups`(`id`) ON DELETE SET NULL"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_tags_color_group_id` ON `tags` (`color_group_id`)"
-                )
-            }
-        }
 
-        val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
+                // 2) Rebuild tags strictly scoped by workspace_id
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `tags_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `workspace_id` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL COLLATE NOCASE,
+                        `color_argb` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL DEFAULT 0,
+                        `color_group_id` INTEGER DEFAULT NULL,
+                        FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`color_group_id`) REFERENCES `color_groups`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `tags_new` (`workspace_id`, `name`, `color_argb`, `created_at`, `updated_at`, `color_group_id`)
+                    SELECT wt.`workspace_id`, t.`name`, t.`color_argb`, t.`created_at`, t.`created_at`, NULL
+                    FROM `workspace_tags` wt
+                    INNER JOIN `tags` t ON t.`id` = wt.`tag_id`
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `tags_new` (`workspace_id`, `name`, `color_argb`, `created_at`, `updated_at`, `color_group_id`)
+                    SELECT DISTINCT wft.`workspace_id`, t.`name`, t.`color_argb`, t.`created_at`, t.`created_at`, NULL
+                    FROM `workspace_file_tags` wft
+                    INNER JOIN `tags` t ON t.`id` = wft.`tag_id`
+                    """.trimIndent()
+                )
+
+                // 3) Rebuild workspace_file_tags pointing to the new workspace-scoped tag IDs
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `workspace_file_tags_new` (
+                        `workspace_id` INTEGER NOT NULL,
+                        `file_id` INTEGER NOT NULL,
+                        `tag_id` INTEGER NOT NULL,
+                        `sort_order` INTEGER NOT NULL DEFAULT 0,
+                        `tagged_at` INTEGER NOT NULL,
+                        `timestamp_ms` INTEGER DEFAULT NULL,
+                        PRIMARY KEY(`workspace_id`, `file_id`, `tag_id`),
+                        FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`file_id`) REFERENCES `managed_files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `workspace_file_tags_new` (`workspace_id`, `file_id`, `tag_id`, `sort_order`, `tagged_at`, `timestamp_ms`)
+                    SELECT wft.`workspace_id`, wft.`file_id`, tn.`id`, wft.`sort_order`, wft.`tagged_at`, wft.`timestamp_ms`
+                    FROM `workspace_file_tags` wft
+                    INNER JOIN `tags` old_t ON old_t.`id` = wft.`tag_id`
+                    INNER JOIN `tags_new` tn ON tn.`workspace_id` = wft.`workspace_id` AND tn.`name` = old_t.`name` COLLATE NOCASE
+                    """.trimIndent()
+                )
+
+                db.execSQL("DROP TABLE `workspace_file_tags`")
+                db.execSQL("DROP TABLE `workspace_tags`")
+                db.execSQL("DROP TABLE `tags`")
+                db.execSQL("ALTER TABLE `tags_new` RENAME TO `tags`")
+                db.execSQL("ALTER TABLE `workspace_file_tags_new` RENAME TO `workspace_file_tags`")
+
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_workspace_id_name` ON `tags` (`workspace_id`, `name`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_workspace_id` ON `tags` (`workspace_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_color_group_id` ON `tags` (`color_group_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_file_id` ON `workspace_file_tags` (`file_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_tag_id` ON `workspace_file_tags` (`tag_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_workspace_id_tag_id` ON `workspace_file_tags` (`workspace_id`, `tag_id`)")
+
+                // 4) Watched folders & workspace-scoped auto-tag rules
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `watched_folders` (
@@ -129,7 +200,7 @@ abstract class TaSaSDatabase : RoomDatabase() {
                 TaSaSDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }

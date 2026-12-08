@@ -14,7 +14,6 @@ import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
-import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceTagEntity
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -49,11 +48,13 @@ class TaSaSRepository(
 
     suspend fun ensureDefaultWorkspace(): Long = withContext(Dispatchers.IO) {
         val existing = workspaceDao.getAll()
-        if (existing.isNotEmpty()) {
+        val id = if (existing.isNotEmpty()) {
             existing.first().id
         } else {
             workspaceDao.insert(WorkspaceEntity(name = "Default", sortOrder = 0))
         }
+        ensureDefaultColorGroupsForAllWorkspaces()
+        id
     }
 
     suspend fun createWorkspace(name: String): Result<Long> = withContext(Dispatchers.IO) {
@@ -61,7 +62,9 @@ class TaSaSRepository(
             val trimmed = name.trim()
             require(trimmed.isNotEmpty()) { "Workspace 名称不能为空" }
             val nextOrder = workspaceDao.count()
-            workspaceDao.insert(WorkspaceEntity(name = trimmed, sortOrder = nextOrder))
+            val newId = workspaceDao.insert(WorkspaceEntity(name = trimmed, sortOrder = nextOrder))
+            ensureDefaultColorGroupsForWorkspace(newId)
+            newId
         }
     }
 
@@ -79,41 +82,120 @@ class TaSaSRepository(
             db.withTransaction {
                 workspaceDao.deleteById(id)
                 fileDao.deleteOrphanFiles()
-                tagDao.deleteOrphanTags()
             }
         }
     }
 
-    // --- Color Groups ---
+    // --- Color Groups (strictly workspace-scoped) ---
 
-    fun observeColorGroups(): Flow<List<ColorGroupItem>> =
-        colorGroupDao.observeAll().map { list ->
+    fun observeColorGroups(workspaceId: Long): Flow<List<ColorGroupItem>> =
+        colorGroupDao.observeByWorkspace(workspaceId).map { list ->
             list.map {
                 ColorGroupItem(
                     id = it.id,
+                    workspaceId = it.workspaceId,
                     name = it.name,
                     colorArgb = it.colorArgb,
                     dynamicSlot = it.dynamicSlot,
+                    isBuiltin = it.isBuiltin,
                     sortOrder = it.sortOrder
                 )
             }
         }
 
+    fun observeAllColorGroups(): Flow<List<ColorGroupItem>> =
+        colorGroupDao.observeAll().map { list ->
+            list.map {
+                ColorGroupItem(
+                    id = it.id,
+                    workspaceId = it.workspaceId,
+                    name = it.name,
+                    colorArgb = it.colorArgb,
+                    dynamicSlot = it.dynamicSlot,
+                    isBuiltin = it.isBuiltin,
+                    sortOrder = it.sortOrder
+                )
+            }
+        }
+
+    suspend fun ensureDefaultColorGroupsForAllWorkspaces() = withContext(Dispatchers.IO) {
+        for (ws in workspaceDao.getAll()) {
+            ensureDefaultColorGroupsForWorkspace(ws.id)
+        }
+    }
+
+    /**
+     * Ensures the 5 built-in default color groups exist (slots 0..4) for [workspaceId]
+     * and migrates any legacy colored tags (`color_group_id IS NULL AND color_argb != 0`)
+     * into matching built-in or custom groups so zero existing tag colors are ever lost.
+     */
+    suspend fun ensureDefaultColorGroupsForWorkspace(workspaceId: Long) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val existing = colorGroupDao.getByWorkspace(workspaceId)
+            val builtinSlots = existing.filter { it.isBuiltin }.map { it.dynamicSlot }.toSet()
+
+            TagColorPalette.defaultGroupColors.forEachIndexed { slot, argb ->
+                if (slot !in builtinSlots) {
+                    colorGroupDao.insert(
+                        ColorGroupEntity(
+                            workspaceId = workspaceId,
+                            name = "",
+                            colorArgb = argb,
+                            dynamicSlot = slot,
+                            isBuiltin = true,
+                            sortOrder = slot
+                        )
+                    )
+                }
+            }
+
+            // Migrate any legacy colored tags in this workspace that don't yet have a color_group_id
+            val unassignedColors = tagDao.getDistinctUnassignedColors(workspaceId)
+            if (unassignedColors.isNotEmpty()) {
+                val allGroups = colorGroupDao.getByWorkspace(workspaceId)
+                val groupByColor = allGroups
+                    .filter { it.colorArgb != TagColorPalette.NO_COLOR }
+                    .associateBy({ it.colorArgb }, { it.id })
+                    .toMutableMap()
+                var nextOrder = (allGroups.maxOfOrNull { it.sortOrder } ?: 4) + 1
+
+                for (argb in unassignedColors) {
+                    val targetGroupId = groupByColor[argb] ?: run {
+                        val createdId = colorGroupDao.insert(
+                            ColorGroupEntity(
+                                workspaceId = workspaceId,
+                                name = "",
+                                colorArgb = argb,
+                                dynamicSlot = -1,
+                                isBuiltin = false,
+                                sortOrder = nextOrder++
+                            )
+                        )
+                        groupByColor[argb] = createdId
+                        createdId
+                    }
+                    tagDao.linkUnassignedTagsByColor(workspaceId, argb, targetGroupId)
+                }
+            }
+        }
+    }
+
     suspend fun createColorGroup(
+        workspaceId: Long,
         name: String,
-        colorArgb: Int,
-        dynamicSlot: Int
+        colorArgb: Int
     ): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = name.trim()
-            require(trimmed.isNotEmpty()) { "Group name cannot be empty" }
-            val order = colorGroupDao.count()
+            val nextOrder = (colorGroupDao.getByWorkspace(workspaceId).maxOfOrNull { it.sortOrder } ?: 4) + 1
             colorGroupDao.insert(
                 ColorGroupEntity(
+                    workspaceId = workspaceId,
                     name = trimmed,
                     colorArgb = colorArgb,
-                    dynamicSlot = dynamicSlot,
-                    sortOrder = order
+                    dynamicSlot = -1,
+                    isBuiltin = false,
+                    sortOrder = nextOrder
                 )
             )
         }
@@ -122,36 +204,65 @@ class TaSaSRepository(
     suspend fun updateColorGroup(
         id: Long,
         name: String,
-        colorArgb: Int,
-        dynamicSlot: Int
+        colorArgb: Int
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val existing = colorGroupDao.getById(id) ?: error("Color group not found")
             val trimmed = name.trim()
-            require(trimmed.isNotEmpty()) { "Group name cannot be empty" }
-            colorGroupDao.update(id, trimmed, colorArgb, dynamicSlot)
+            colorGroupDao.update(
+                id = id,
+                name = trimmed,
+                colorArgb = colorArgb,
+                dynamicSlot = existing.dynamicSlot
+            )
         }
     }
 
     suspend fun deleteColorGroup(id: Long) = withContext(Dispatchers.IO) {
-        colorGroupDao.deleteById(id)
+        db.withTransaction {
+            val existing = colorGroupDao.getById(id) ?: return@withTransaction
+            if (existing.isBuiltin) return@withTransaction
+            tagDao.clearColorArgbForGroup(id)
+            colorGroupDao.deleteById(id)
+        }
     }
 
-    // --- Tags (Global vocabulary + strict per-workspace visibility) ---
+    // --- Tags (strictly workspace-scoped) ---
 
     fun observeWorkspaceTags(workspaceId: Long): Flow<List<TagItem>> =
         tagDao.observeWorkspaceTagsWithCount(workspaceId).map { list ->
-            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount, colorGroupId = it.colorGroupId) }
+            list.map {
+                TagItem(
+                    id = it.id,
+                    name = it.name,
+                    colorArgb = it.colorArgb,
+                    fileCount = it.fileCount,
+                    colorGroupId = it.colorGroupId,
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt,
+                    workspaceId = it.workspaceId
+                )
+            }
         }
 
     fun observeAllTags(): Flow<List<TagItem>> =
         tagDao.observeAllTagsWithCount().map { list ->
-            list.map { TagItem(it.id, it.name, it.colorArgb, it.fileCount, colorGroupId = it.colorGroupId) }
+            list.map {
+                TagItem(
+                    id = it.id,
+                    name = it.name,
+                    colorArgb = it.colorArgb,
+                    fileCount = it.fileCount,
+                    colorGroupId = it.colorGroupId,
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt,
+                    workspaceId = it.workspaceId
+                )
+            }
         }
 
     /**
-     * Creates a tag or reuses an existing global tag with the same name (case-insensitive),
-     * then registers it in [workspaceId] so it becomes visible there without polluting
-     * other workspaces.
+     * Creates a tag or reuses an existing tag with the same name strictly inside [workspaceId].
      */
     suspend fun createOrAttachTagToWorkspace(
         workspaceId: Long,
@@ -162,17 +273,19 @@ class TaSaSRepository(
         runCatching {
             val trimmed = name.trim()
             require(trimmed.isNotEmpty()) { "标签名称不能为空" }
+            val now = System.currentTimeMillis()
             db.withTransaction {
-                val existing = tagDao.findByName(trimmed)
-                val tagId = existing?.id ?: tagDao.insertTag(
+                val existing = tagDao.findByNameInWorkspace(workspaceId, trimmed)
+                existing?.id ?: tagDao.insertTag(
                     TagEntity(
+                        workspaceId = workspaceId,
                         name = trimmed,
                         colorArgb = colorArgb ?: TagColorPalette.NO_COLOR,
+                        createdAt = now,
+                        updatedAt = now,
                         colorGroupId = colorGroupId
                     )
                 )
-                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
-                tagId
             }
         }
     }
@@ -187,7 +300,13 @@ class TaSaSRepository(
             runCatching {
                 val trimmed = newName.trim()
                 require(trimmed.isNotEmpty()) { "标签名称不能为空" }
-                tagDao.updateTag(tagId, trimmed, colorArgb, colorGroupId)
+                tagDao.updateTag(
+                    id = tagId,
+                    name = trimmed,
+                    colorArgb = colorArgb,
+                    colorGroupId = colorGroupId,
+                    updatedAt = System.currentTimeMillis()
+                )
             }
         }
 
@@ -195,8 +314,7 @@ class TaSaSRepository(
         withContext(Dispatchers.IO) {
             db.withTransaction {
                 tagDao.deleteWorkspaceFileTagsForTag(workspaceId, tagId)
-                tagDao.deleteWorkspaceTag(workspaceId, tagId)
-                tagDao.deleteOrphanTags()
+                tagDao.deleteTagInWorkspace(workspaceId, tagId)
             }
         }
 
@@ -360,14 +478,20 @@ class TaSaSRepository(
     ) {
         if (tagNames.isEmpty()) return
         var nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
+        val now = System.currentTimeMillis()
         for (rawName in tagNames) {
             val name = rawName.trim()
             if (name.isEmpty()) continue
-            val existingTag = tagDao.findByName(name)
+            val existingTag = tagDao.findByNameInWorkspace(workspaceId, name)
             val tagId = existingTag?.id ?: tagDao.insertTag(
-                TagEntity(name = name, colorArgb = TagColorPalette.NO_COLOR)
+                TagEntity(
+                    workspaceId = workspaceId,
+                    name = name,
+                    colorArgb = TagColorPalette.NO_COLOR,
+                    createdAt = now,
+                    updatedAt = now
+                )
             )
-            tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
             fileDao.insertWorkspaceFileTag(
                 WorkspaceFileTagEntity(
                     workspaceId = workspaceId,
@@ -558,7 +682,6 @@ class TaSaSRepository(
                 } else {
                     existingTimestamps[tagId]
                 }
-                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
                 fileDao.insertWorkspaceFileTag(
                     WorkspaceFileTagEntity(
                         workspaceId = workspaceId,
@@ -581,7 +704,6 @@ class TaSaSRepository(
         if (fileIds.isEmpty() || (tagsToAdd.isEmpty() && tagsToRemove.isEmpty())) return@withContext
         db.withTransaction {
             for (tagId in tagsToAdd) {
-                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
                 for (fileId in fileIds) {
                     val nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
                     fileDao.insertWorkspaceFileTag(
@@ -614,7 +736,6 @@ class TaSaSRepository(
     suspend fun batchAddTag(workspaceId: Long, fileIds: Collection<Long>, tagId: Long) =
         withContext(Dispatchers.IO) {
             db.withTransaction {
-                tagDao.insertWorkspaceTag(WorkspaceTagEntity(workspaceId = workspaceId, tagId = tagId))
                 for (fileId in fileIds) {
                     val nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
                     fileDao.insertWorkspaceFileTag(

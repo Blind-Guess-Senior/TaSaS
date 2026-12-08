@@ -45,7 +45,7 @@ class TaSaSRepositoryTest {
     }
 
     @Test
-    fun workspaceTagsAreIsolatedWhileSharingGlobalTagIdentity() = runTest {
+    fun workspaceTagsAndColorGroupsAreStrictlyIsolated() = runTest {
         val wsA = repo.createWorkspace("Work").getOrThrow()
         val wsB = repo.createWorkspace("Study").getOrThrow()
 
@@ -53,16 +53,26 @@ class TaSaSRepositoryTest {
         val todoInA = repo.createOrAttachTagToWorkspace(wsA, "TODO").getOrThrow()
         val todoInB = repo.createOrAttachTagToWorkspace(wsB, "todo").getOrThrow()
 
-        // Same global Tag ID across workspaces (case-insensitive)
-        assertEquals(todoInA, todoInB)
+        // Tags are completely independent per workspace (same name gets separate IDs)
+        assertTrue(todoInA != todoInB)
 
-        // Strict per-workspace visibility (no tag pollution)
         val tagsA = repo.observeWorkspaceTags(wsA).first().map { it.id }.toSet()
         val tagsB = repo.observeWorkspaceTags(wsB).first().map { it.id }.toSet()
 
         assertEquals(setOf(workOnlyId, todoInA), tagsA)
         assertEquals(setOf(todoInB), tagsB)
         assertFalse(workOnlyId in tagsB)
+
+        // Color groups are also strictly workspace-scoped (each workspace gets its own 5 built-ins)
+        val groupsA = repo.observeColorGroups(wsA).first()
+        val groupsB = repo.observeColorGroups(wsB).first()
+        assertEquals(5, groupsA.size)
+        assertEquals(5, groupsB.size)
+        assertTrue(groupsA.map { it.id }.intersect(groupsB.map { it.id }.toSet()).isEmpty())
+
+        val customA = repo.createColorGroup(wsA, "CustomA", 0xFF123456.toInt()).getOrThrow()
+        assertTrue(repo.observeColorGroups(wsA).first().any { it.id == customA })
+        assertFalse(repo.observeColorGroups(wsB).first().any { it.id == customA })
     }
 
     @Test
@@ -219,19 +229,45 @@ class TaSaSRepositoryTest {
     }
 
     @Test
-    fun colorGroupRequiresNameAndAttachesToTags() = runTest {
+    fun defaultFiveColorGroupsSeedAndPreserveLegacyColors() = runTest {
         val ws = repo.createWorkspace("Colors").getOrThrow()
-        assertTrue(repo.createColorGroup("   ", 0, 0).isFailure)
 
-        val groupId = repo.createColorGroup("Priority", 0xFFC62828.toInt(), dynamicSlot = 0).getOrThrow()
-        val tagId = repo.createOrAttachTagToWorkspace(ws, "Urgent", colorGroupId = groupId).getOrThrow()
+        // Create legacy tags with colorArgb set but colorGroupId == null (as in v0.2.1)
+        val builtInColor = TagColorPalette.defaultGroupColors[0]
+        val customColor = 0xFF00838F.toInt()
+        val t1 = repo.createOrAttachTagToWorkspace(ws, "GreenTag", colorArgb = builtInColor).getOrThrow()
+        val t2 = repo.createOrAttachTagToWorkspace(ws, "TealTag", colorArgb = customColor).getOrThrow()
+        val t3 = repo.createOrAttachTagToWorkspace(ws, "PlainTag").getOrThrow()
 
-        val tags = repo.observeWorkspaceTags(ws).first()
-        assertEquals(groupId, tags.first { it.id == tagId }.colorGroupId)
+        // Run startup seeding + migration
+        repo.ensureDefaultColorGroupsForWorkspace(ws)
 
-        val groups = repo.observeColorGroups().first()
-        assertEquals(1, groups.size)
-        assertEquals("Priority", groups.single().name)
+        val groups = repo.observeColorGroups(ws).first()
+        val builtins = groups.filter { it.isBuiltin }
+        assertEquals(5, builtins.size)
+        assertEquals(listOf(0, 1, 2, 3, 4), builtins.map { it.dynamicSlot })
+
+        // Legacy Teal color got a custom group automatically
+        val customGroups = groups.filter { !it.isBuiltin }
+        assertEquals(1, customGroups.size)
+        assertEquals(customColor, customGroups.single().colorArgb)
+        assertEquals(-1, customGroups.single().dynamicSlot)
+
+        // All legacy tags preserved their colors via colorGroupId
+        val tags = repo.observeWorkspaceTags(ws).first().associateBy { it.id }
+        assertEquals(builtins[0].id, tags[t1]?.colorGroupId)
+        assertEquals(customGroups.single().id, tags[t2]?.colorGroupId)
+        assertEquals(null, tags[t3]?.colorGroupId)
+
+        // Built-in group cannot be deleted, custom group can be deleted
+        repo.deleteColorGroup(builtins[0].id)
+        assertEquals(5, repo.observeColorGroups(ws).first().count { it.isBuiltin })
+
+        val newCustomId = repo.createColorGroup(ws, "Priority", 0xFF123456.toInt()).getOrThrow()
+        repo.updateColorGroup(newCustomId, "High", 0xFF654321.toInt()).getOrThrow()
+        assertEquals("High", repo.observeColorGroups(ws).first().first { it.id == newCustomId }.name)
+        repo.deleteColorGroup(newCustomId)
+        assertFalse(repo.observeColorGroups(ws).first().any { it.id == newCustomId })
     }
 
     @Test

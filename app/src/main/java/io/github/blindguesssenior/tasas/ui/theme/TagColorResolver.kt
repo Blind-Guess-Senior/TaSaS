@@ -6,25 +6,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
-import io.github.blindguesssenior.tasas.data.repository.TagDisplayMode
 import io.github.blindguesssenior.tasas.data.repository.TagItem
+import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 
 /**
- * Resolves the effective display color for a tag or color group under either:
- * - Custom color mode (preset colors, custom HSV color picker, or custom-colored group)
- * - Wallpaper dynamic color mode (all colors drawn strictly from live Material 3 wallpaper slots)
+ * Resolves effective display colors for color groups and tags:
+ * - The 5 built-in default color groups (`isBuiltin && dynamicSlot in 0..4`) switch to
+ *   live Material 3 wallpaper colors when [wallpaperMode] is enabled, and use their
+ *   configured standard colors otherwise.
+ * - Custom user-created color groups always keep their custom [ColorGroupItem.colorArgb].
+ * - Legacy/unassigned tags with a non-zero [TagItem.colorArgb] always keep their color.
  */
 object TagColorResolver {
-    const val WALLPAPER_SLOT_COUNT = 6
+    const val WALLPAPER_SLOT_COUNT = 5
 
     fun wallpaperSlotColor(slot: Int, colorScheme: ColorScheme): Color {
         return when (slot.mod(WALLPAPER_SLOT_COUNT)) {
             0 -> colorScheme.primary
             1 -> colorScheme.tertiary
-            2 -> colorScheme.secondary
-            3 -> colorScheme.error
-            4 -> colorScheme.inversePrimary
-            else -> colorScheme.outline
+            2 -> colorScheme.error
+            3 -> colorScheme.secondary
+            else -> colorScheme.inversePrimary
         }
     }
 
@@ -33,12 +35,13 @@ object TagColorResolver {
         wallpaperMode: Boolean,
         colorScheme: ColorScheme
     ): Color {
-        return if (wallpaperMode) {
-            wallpaperSlotColor(group.dynamicSlot, colorScheme)
-        } else if (group.colorArgb != TagColorPalette.NO_COLOR) {
+        if (wallpaperMode && group.isBuiltin && group.dynamicSlot in 0 until WALLPAPER_SLOT_COUNT) {
+            return wallpaperSlotColor(group.dynamicSlot, colorScheme)
+        }
+        return if (group.colorArgb != TagColorPalette.NO_COLOR) {
             Color(group.colorArgb)
         } else {
-            wallpaperSlotColor(group.dynamicSlot, colorScheme)
+            wallpaperSlotColor(group.dynamicSlot.coerceAtLeast(0), colorScheme)
         }
     }
 
@@ -52,12 +55,8 @@ object TagColorResolver {
         colorScheme: ColorScheme
     ): Color? {
         val group = tag.colorGroupId?.let { colorGroupsById[it] }
-        if (wallpaperMode) {
-            // In wallpaper mode, only tags belonging to a named ColorGroup are colored
-            return group?.let { wallpaperSlotColor(it.dynamicSlot, colorScheme) }
-        }
         if (group != null) {
-            return resolveGroupColor(group, wallpaperMode = false, colorScheme = colorScheme)
+            return resolveGroupColor(group, wallpaperMode, colorScheme)
         }
         return if (tag.colorArgb != TagColorPalette.NO_COLOR) Color(tag.colorArgb) else null
     }
@@ -68,50 +67,53 @@ object TagColorResolver {
      */
     fun colorBucketKey(
         tag: TagItem,
-        colorGroupsById: Map<Long, ColorGroupItem>,
-        wallpaperMode: Boolean
+        colorGroupsById: Map<Long, ColorGroupItem>
     ): String? {
         val group = tag.colorGroupId?.let { colorGroupsById[it] }
-        if (wallpaperMode) {
-            return group?.let { "group:${it.id}" }
-        }
         if (group != null) return "group:${group.id}"
         return if (tag.colorArgb != TagColorPalette.NO_COLOR) "argb:${tag.colorArgb}" else null
     }
 
     fun sortTags(
         tags: List<TagItem>,
-        mode: TagDisplayMode,
-        colorGroupsById: Map<Long, ColorGroupItem>,
-        wallpaperMode: Boolean
+        sortOrder: TagSortOrder,
+        colorGroupsById: Map<Long, ColorGroupItem>
     ): List<TagItem> {
-        if (mode == TagDisplayMode.NAME) {
-            return tags.sortedBy { it.name.lowercase() }
-        }
-        return tags.sortedWith(
-            compareBy<TagItem>(
-                { tag ->
-                    val group = tag.colorGroupId?.let { colorGroupsById[it] }
-                    when {
-                        group != null -> 0
-                        !wallpaperMode && tag.colorArgb != TagColorPalette.NO_COLOR -> 1
-                        else -> 2
-                    }
-                },
-                { tag ->
-                    val group = tag.colorGroupId?.let { colorGroupsById[it] }
-                    group?.sortOrder ?: Int.MAX_VALUE
-                },
-                { tag ->
-                    if (!wallpaperMode && tag.colorGroupId == null && tag.colorArgb != TagColorPalette.NO_COLOR) {
-                        hueOf(tag.colorArgb)
-                    } else {
-                        0f
-                    }
-                },
-                { it.name.lowercase() }
+        return when (sortOrder) {
+            TagSortOrder.NAME_ASC -> tags.sortedBy { it.name.lowercase() }
+            TagSortOrder.CREATED_DESC -> tags.sortedWith(
+                compareByDescending<TagItem> { it.createdAt }
+                    .thenBy { it.name.lowercase() }
             )
-        )
+            TagSortOrder.UPDATED_DESC -> tags.sortedWith(
+                compareByDescending<TagItem> { it.updatedAt }
+                    .thenBy { it.name.lowercase() }
+            )
+            TagSortOrder.COLOR -> tags.sortedWith(
+                compareBy<TagItem>(
+                    { tag ->
+                        val group = tag.colorGroupId?.let { colorGroupsById[it] }
+                        when {
+                            group != null -> 0
+                            tag.colorArgb != TagColorPalette.NO_COLOR -> 1
+                            else -> 2
+                        }
+                    },
+                    { tag ->
+                        val group = tag.colorGroupId?.let { colorGroupsById[it] }
+                        group?.sortOrder ?: Int.MAX_VALUE
+                    },
+                    { tag ->
+                        if (tag.colorGroupId == null && tag.colorArgb != TagColorPalette.NO_COLOR) {
+                            hueOf(tag.colorArgb)
+                        } else {
+                            0f
+                        }
+                    },
+                    { it.name.lowercase() }
+                )
+            )
+        }
     }
 
     fun hueOf(argb: Int): Float {
