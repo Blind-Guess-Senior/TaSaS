@@ -8,7 +8,7 @@ Built with Kotlin, Jetpack Compose (Material 3), and SQLite (Room).
 
 - **Non-destructive tagging**: Tags and workspaces live solely in an internal SQLite database. Your files on disk are never modified, renamed, or moved.
 - **Flat file-first browsing**: Pick individual files or recursively import folders without folder hierarchy clutter.
-- **Workspaces**: Put the same file into multiple workspaces with independent tags; each workspace displays only its own tags while sharing global tag identity for optional cross-workspace search.
+- **Workspaces**: Put the same file into multiple workspaces with strictly isolated tags, tag groups, watched folders, and auto-tagging rules, plus optional cross-workspace search.
 - **Unified `#tag` search**: Use `#tag` to match tags strictly, combine with filename terms (`#todo report`), and toggle `AND` / `OR` matching.
 - **Video frame tagging**: Bind a tag to a specific video timestamp and preview that exact frame as the thumbnail when filtering by the tag.
 - **Thumbnails & broken-link recovery**: Image, video, and PDF thumbnails, plus fast partial-hash fingerprinting to recover files moved or renamed externally.

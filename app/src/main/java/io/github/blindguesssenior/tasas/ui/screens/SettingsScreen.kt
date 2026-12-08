@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import io.github.blindguesssenior.tasas.BuildConfig
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
@@ -66,6 +67,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
     var showTapActionDialog by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-sqlite3")
@@ -76,7 +78,7 @@ fun SettingsScreen(
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) onRestoreBackup(uri)
+        if (uri != null) pendingRestoreUri = uri
     }
 
     Scaffold(
@@ -124,7 +126,8 @@ fun SettingsScreen(
                             checked = preferences.dynamicColor,
                             onCheckedChange = onSetDynamicColor
                         )
-                    }
+                    },
+                    modifier = Modifier.clickable { onSetDynamicColor(!preferences.dynamicColor) }
                 )
             }
             ListItem(
@@ -134,7 +137,8 @@ fun SettingsScreen(
                         checked = preferences.wallpaperTagColors,
                         onCheckedChange = onSetWallpaperTagColors
                     )
-                }
+                },
+                modifier = Modifier.clickable { onSetWallpaperTagColors(!preferences.wallpaperTagColors) }
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_show_color_group_names)) },
@@ -143,7 +147,8 @@ fun SettingsScreen(
                         checked = preferences.showColorGroupNames,
                         onCheckedChange = onSetShowColorGroupNames
                     )
-                }
+                },
+                modifier = Modifier.clickable { onSetShowColorGroupNames(!preferences.showColorGroupNames) }
             )
 
             HorizontalDivider()
@@ -170,7 +175,8 @@ fun SettingsScreen(
                         checked = preferences.alwaysAskOpenWith,
                         onCheckedChange = onSetAlwaysAskOpenWith
                     )
-                }
+                },
+                modifier = Modifier.clickable { onSetAlwaysAskOpenWith(!preferences.alwaysAskOpenWith) }
             )
 
             HorizontalDivider()
@@ -212,7 +218,7 @@ fun SettingsScreen(
                 modifier = Modifier.clickable {
                     runCatching {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://keepandroidopen.org"))
+                            Intent(Intent.ACTION_VIEW, "https://keepandroidopen.org".toUri())
                         )
                     }
                 }
@@ -302,6 +308,32 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showTapActionDialog = false }) {
                     Text(stringResource(R.string.action_close))
+                }
+            }
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text(stringResource(R.string.settings_restore_confirm_title)) },
+            text = { Text(stringResource(R.string.settings_restore_confirm_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreUri = null
+                        onRestoreBackup(uri)
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.action_confirm),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null }) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

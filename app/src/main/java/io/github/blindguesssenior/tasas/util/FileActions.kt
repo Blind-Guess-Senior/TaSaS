@@ -2,11 +2,11 @@ package io.github.blindguesssenior.tasas.util
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import java.util.Locale
 
@@ -59,7 +59,7 @@ object FileActions {
     fun createAllFilesAccessIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         )
     }
 

@@ -139,6 +139,8 @@
     <string name="settings_section_data">Data</string>
     <string name="settings_export_backup">Export backup</string>
     <string name="settings_restore_backup">Restore backup</string>
+    <string name="settings_restore_confirm_title">Restore backup?</string>
+    <string name="settings_restore_confirm_message">This will replace all current workspaces, tags, rules, and file records with the selected backup. Your local files on disk will not be affected.</string>
     <string name="settings_recover_missing">Recover missing files</string>
     <string name="settings_section_automation">Automation</string>
     <string name="settings_watched_folders">Folder sync</string>

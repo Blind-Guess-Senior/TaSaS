@@ -1,12 +1,16 @@
 package io.github.blindguesssenior.tasas
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -29,6 +33,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.ui.screens.AutoTagScreen
 import io.github.blindguesssenior.tasas.ui.screens.FilePickerScreen
 import io.github.blindguesssenior.tasas.ui.screens.LibraryScreen
@@ -75,12 +80,23 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
-    val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
-    val searchState by viewModel.searchState.collectAsStateWithLifecycle()
-    val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
-    val kaoDismissedForSession by viewModel.kaoDismissedForSession.collectAsStateWithLifecycle()
-    val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
-    val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
+    val darkTheme = when (preferences.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    // Keep system status/navigation bar icon contrast in sync with in-app theme overrides
+    DisposableEffect(context, darkTheme) {
+        val activity = context as? ComponentActivity
+        val barStyle = if (darkTheme) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+        activity?.enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        onDispose {}
+    }
 
     var hasStoragePermission by remember { mutableStateOf(FileActions.hasAllFilesAccess()) }
 
@@ -117,18 +133,24 @@ private fun TaSaSApp(viewModel: MainViewModel) {
         } else {
             val navController = rememberNavController()
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) }
-            ) { outerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = outerPadding.calculateBottomPadding())
-                ) {
+                contentWindowInsets = WindowInsets(0),
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.navigationBarsPadding()
+                    )
+                }
+            ) { _ ->
+                Box(modifier = Modifier.fillMaxSize()) {
                     NavHost(
                         navController = navController,
                         startDestination = Routes.LIBRARY
                     ) {
                         composable(Routes.LIBRARY) {
+                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+                            val kaoDismissedForSession by viewModel.kaoDismissedForSession.collectAsStateWithLifecycle()
+                            val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
+                            val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
                             LibraryScreen(
                                 state = libraryState,
                                 onOpenImportPicker = {
@@ -225,6 +247,9 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         }
 
                         composable(Routes.SEARCH) {
+                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+                            val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+                            val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
                             SearchScreen(
                                 searchState = searchState,
                                 workspaceTags = libraryState.workspaceTags,
@@ -265,6 +290,8 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         }
 
                         composable(Routes.WATCHED_FOLDERS) {
+                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+                            val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
                             WatchedFoldersScreen(
                                 workspaceName = libraryState.activeWorkspace?.name.orEmpty(),
                                 folders = watchedFolders,
@@ -287,6 +314,8 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         }
 
                         composable(Routes.AUTO_TAG) {
+                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+                            val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
                             AutoTagScreen(
                                 workspaceName = libraryState.activeWorkspace?.name.orEmpty(),
                                 rules = autoTagRules,

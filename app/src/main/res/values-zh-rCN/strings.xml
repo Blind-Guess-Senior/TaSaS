@@ -139,6 +139,8 @@
     <string name="settings_section_data">数据</string>
     <string name="settings_export_backup">导出备份</string>
     <string name="settings_restore_backup">恢复备份</string>
+    <string name="settings_restore_confirm_title">确认恢复备份？</string>
+    <string name="settings_restore_confirm_message">当前所有工作区、标签、规则和文件记录将被所选备份替换。磁盘上的原始文件不受影响。</string>
     <string name="settings_recover_missing">找回缺失文件</string>
     <string name="settings_section_automation">自动化</string>
     <string name="settings_watched_folders">文件夹同步</string>

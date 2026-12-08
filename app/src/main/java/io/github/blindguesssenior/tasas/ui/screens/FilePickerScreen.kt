@@ -30,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +52,10 @@ import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
 import io.github.blindguesssenior.tasas.util.MimeUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 enum class PickerMode {
     IMPORT_FILES,
@@ -58,6 +63,16 @@ enum class PickerMode {
     PICK_DIRECTORY_FOR_RECOVERY,
     PICK_DIRECTORY_FOR_WATCH
 }
+
+private data class PickerEntry(
+    val file: File,
+    val absolutePath: String,
+    val name: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+    val lastModified: Long,
+    val mimeType: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +85,9 @@ fun FilePickerScreen(
     val rootStorage = remember { Environment.getExternalStorageDirectory() }
     var currentDir by remember { mutableStateOf(rootStorage) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var entries by remember { mutableStateOf<List<PickerEntry>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var quickDirs by remember { mutableStateOf<List<Pair<String, File>>>(emptyList()) }
 
     val canGoUp = currentDir.absolutePath != rootStorage.absolutePath && currentDir.parentFile != null
 
@@ -93,22 +111,52 @@ fun FilePickerScreen(
         segments
     }
 
-    val entries = remember(currentDir) {
-        val children = currentDir.listFiles().orEmpty()
-            .filter { !it.name.startsWith(".") }
-        val dirs = children.filter { it.isDirectory }.sortedBy { it.name.lowercase() }
-        val files = children.filter { it.isFile }.sortedBy { it.name.lowercase() }
-        dirs + files
+    LaunchedEffect(rootStorage) {
+        quickDirs = withContext(Dispatchers.IO) {
+            listOf(
+                "Download" to File(rootStorage, "Download"),
+                "Documents" to File(rootStorage, "Documents"),
+                "Pictures" to File(rootStorage, "Pictures"),
+                "DCIM" to File(rootStorage, "DCIM"),
+                "Movies" to File(rootStorage, "Movies")
+            ).filter { it.second.exists() && it.second.isDirectory }
+        }
     }
 
-    val quickDirs = remember(rootStorage) {
-        listOf(
-            "Download" to File(rootStorage, "Download"),
-            "Documents" to File(rootStorage, "Documents"),
-            "Pictures" to File(rootStorage, "Pictures"),
-            "DCIM" to File(rootStorage, "DCIM"),
-            "Movies" to File(rootStorage, "Movies")
-        ).filter { it.second.exists() && it.second.isDirectory }
+    LaunchedEffect(currentDir) {
+        isLoading = true
+        entries = withContext(Dispatchers.IO) {
+            val children = currentDir.listFiles().orEmpty()
+                .filter { !it.name.startsWith(".") }
+            val dirs = children.filter { it.isDirectory }
+                .sortedBy { it.name.lowercase(Locale.ROOT) }
+                .map { dir ->
+                    PickerEntry(
+                        file = dir,
+                        absolutePath = dir.absolutePath,
+                        name = dir.name,
+                        isDirectory = true,
+                        sizeBytes = 0L,
+                        lastModified = dir.lastModified(),
+                        mimeType = ""
+                    )
+                }
+            val files = children.filter { it.isFile }
+                .sortedBy { it.name.lowercase(Locale.ROOT) }
+                .map { file ->
+                    PickerEntry(
+                        file = file,
+                        absolutePath = file.absolutePath,
+                        name = file.name,
+                        isDirectory = false,
+                        sizeBytes = file.length(),
+                        lastModified = file.lastModified(),
+                        mimeType = MimeUtils.detectMimeType(file)
+                    )
+                }
+            dirs + files
+        }
+        isLoading = false
     }
 
     val title = stringResource(
@@ -218,6 +266,10 @@ fun FilePickerScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
             if (currentDir.absolutePath == rootStorage.absolutePath && quickDirs.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -319,26 +371,26 @@ fun FilePickerScreen(
                             } else {
                                 null
                             },
-                            modifier = Modifier.clickable { currentDir = entry }
+                            modifier = Modifier.clickable { currentDir = entry.file }
                         )
                     } else if (mode != PickerMode.PICK_DIRECTORY_FOR_RECOVERY && mode != PickerMode.PICK_DIRECTORY_FOR_WATCH) {
                         val isChecked = entry.absolutePath in selectedPaths
-                        val mime = remember(entry.absolutePath) { MimeUtils.detectMimeType(entry) }
                         ListItem(
                             headlineContent = {
                                 Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
                             supportingContent = {
                                 Text(
-                                    text = MimeUtils.formatFileSize(entry.length()),
+                                    text = MimeUtils.formatFileSize(entry.sizeBytes),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             },
                             leadingContent = {
                                 FileThumbnail(
                                     filePath = entry.absolutePath,
-                                    mimeType = mime,
+                                    mimeType = entry.mimeType,
                                     isMissing = false,
+                                    lastModified = entry.lastModified,
                                     modifier = Modifier.size(44.dp)
                                 )
                             },
@@ -369,7 +421,7 @@ fun FilePickerScreen(
                                     }
 
                                     PickerMode.RELINK_SINGLE_FILE -> {
-                                        onFilesPicked(listOf(entry))
+                                        onFilesPicked(listOf(entry.file))
                                         onNavigateBack()
                                     }
 
