@@ -48,11 +48,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
 import io.github.blindguesssenior.tasas.data.repository.SearchQueryParser
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
+import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.ui.viewmodel.SearchState
 import io.github.blindguesssenior.tasas.util.FileActions
 import io.github.blindguesssenior.tasas.util.MimeUtils
@@ -63,15 +65,20 @@ fun SearchScreen(
     searchState: SearchState,
     workspaceTags: List<TagItem>,
     allGlobalTags: List<TagItem>,
+    colorGroups: List<ColorGroupItem>,
+    wallpaperTagColors: Boolean,
     hits: List<GlobalSearchHit>,
     alwaysAskOpenWith: Boolean,
     onNavigateBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onToggleTag: (Long) -> Unit,
+    onToggleColorKey: (String) -> Unit,
     onToggleMode: () -> Unit,
     onToggleAllWorkspaces: () -> Unit
 ) {
     val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
     var showMenu by remember { mutableStateOf(false) }
 
     val availableTags = if (searchState.searchAllWorkspaces) allGlobalTags else workspaceTags
@@ -90,6 +97,20 @@ fun SearchScreen(
         } else {
             unselected
         }
+    }
+
+    // Distinct colors / color groups present in the active search scope (#27)
+    val availableColorFilters = remember(availableTags, groupsById, wallpaperTagColors, colorScheme) {
+        val seen = linkedMapOf<String, Pair<String, Color>>()
+        for (tag in availableTags) {
+            val key = TagColorResolver.colorBucketKey(tag, groupsById, wallpaperTagColors) ?: continue
+            if (key in seen) continue
+            val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme) ?: continue
+            val group = tag.colorGroupId?.let { groupsById[it] }
+            val label = group?.name ?: TagColorResolver.toHex(resolved)
+            seen[key] = label to resolved
+        }
+        seen.entries.map { Triple(it.key, it.value.first, it.value.second) }
     }
 
     Scaffold(
@@ -191,17 +212,18 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     selectedTags.forEach { tag ->
+                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
                         FilterChip(
                             selected = true,
                             onClick = { onToggleTag(tag.id) },
                             label = { Text(tag.name) },
-                            leadingIcon = if (tag.colorArgb != 0) {
+                            leadingIcon = if (resolved != null) {
                                 {
                                     Box(
                                         modifier = Modifier
                                             .size(9.dp)
                                             .clip(CircleShape)
-                                            .background(Color(tag.colorArgb))
+                                            .background(resolved)
                                     )
                                 }
                             } else {
@@ -218,6 +240,7 @@ fun SearchScreen(
                     }
 
                     candidateTags.forEach { tag ->
+                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
                         FilterChip(
                             selected = false,
                             onClick = {
@@ -227,13 +250,13 @@ fun SearchScreen(
                                 }
                             },
                             label = { Text("#${tag.name}") },
-                            leadingIcon = if (tag.colorArgb != 0) {
+                            leadingIcon = if (resolved != null) {
                                 {
                                     Box(
                                         modifier = Modifier
                                             .size(9.dp)
                                             .clip(CircleShape)
-                                            .background(Color(tag.colorArgb))
+                                            .background(resolved)
                                     )
                                 }
                             } else {
@@ -269,6 +292,35 @@ fun SearchScreen(
                                 if (searchState.filterMode != FilterMode.OR) onToggleMode()
                             },
                             label = { Text("OR") }
+                        )
+                    }
+                }
+            }
+
+            // Color / Color-group filter strip (#27)
+            if (availableColorFilters.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    availableColorFilters.forEach { (key, label, color) ->
+                        val selected = key in searchState.selectedColorKeys
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onToggleColorKey(key) },
+                            label = { Text(label) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .clip(CircleShape)
+                                        .background(color)
+                                )
+                            }
                         )
                     }
                 }
@@ -332,7 +384,11 @@ fun SearchScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (hit.file.tags.isNotEmpty()) {
-                                        TagPillsRow(tags = hit.file.tags)
+                                        TagPillsRow(
+                                            tags = hit.file.tags,
+                                            groupsById = groupsById,
+                                            wallpaperTagColors = wallpaperTagColors
+                                        )
                                     }
                                 }
                             },
