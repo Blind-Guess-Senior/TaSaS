@@ -1,8 +1,10 @@
 package io.github.blindguesssenior.tasas.data.repository
 
 import androidx.room.withTransaction
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.automation.AutoTagEngine
 import io.github.blindguesssenior.tasas.data.automation.AutoTagFileContext
+import io.github.blindguesssenior.tasas.data.automation.GuiMatchField
 import io.github.blindguesssenior.tasas.data.fingerprint.FileFingerprint
 import io.github.blindguesssenior.tasas.data.fingerprint.FingerprintTarget
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
@@ -14,10 +16,12 @@ import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
+import io.github.blindguesssenior.tasas.util.LocalizedMessageException
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -60,8 +64,8 @@ class TaSaSRepository(
     suspend fun createWorkspace(name: String): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = name.trim()
-            require(trimmed.isNotEmpty()) { "Workspace 名称不能为空" }
-            val nextOrder = workspaceDao.count()
+            if (trimmed.isEmpty()) throw LocalizedMessageException(R.string.err_workspace_name_empty)
+            val nextOrder = (workspaceDao.getMaxSortOrder() ?: -1) + 1
             val newId = workspaceDao.insert(WorkspaceEntity(name = trimmed, sortOrder = nextOrder))
             ensureDefaultColorGroupsForWorkspace(newId)
             newId
@@ -71,14 +75,14 @@ class TaSaSRepository(
     suspend fun renameWorkspace(id: Long, newName: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = newName.trim()
-            require(trimmed.isNotEmpty()) { "Workspace 名称不能为空" }
+            if (trimmed.isEmpty()) throw LocalizedMessageException(R.string.err_workspace_name_empty)
             workspaceDao.rename(id, trimmed)
         }
     }
 
     suspend fun deleteWorkspace(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(workspaceDao.count() > 1) { "至少保留一个 Workspace" }
+            if (workspaceDao.count() <= 1) throw LocalizedMessageException(R.string.err_workspace_keep_one)
             db.withTransaction {
                 workspaceDao.deleteById(id)
                 fileDao.deleteOrphanFiles()
@@ -207,7 +211,8 @@ class TaSaSRepository(
         colorArgb: Int
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val existing = colorGroupDao.getById(id) ?: error("Color group not found")
+            val existing = colorGroupDao.getById(id)
+                ?: throw LocalizedMessageException(R.string.err_color_group_not_found)
             val trimmed = name.trim()
             colorGroupDao.update(
                 id = id,
@@ -272,7 +277,7 @@ class TaSaSRepository(
     ): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = name.trim()
-            require(trimmed.isNotEmpty()) { "标签名称不能为空" }
+            if (trimmed.isEmpty()) throw LocalizedMessageException(R.string.err_tag_name_empty)
             val now = System.currentTimeMillis()
             db.withTransaction {
                 val existing = tagDao.findByNameInWorkspace(workspaceId, trimmed)
@@ -299,7 +304,7 @@ class TaSaSRepository(
         withContext(Dispatchers.IO) {
             runCatching {
                 val trimmed = newName.trim()
-                require(trimmed.isNotEmpty()) { "标签名称不能为空" }
+                if (trimmed.isEmpty()) throw LocalizedMessageException(R.string.err_tag_name_empty)
                 tagDao.updateTag(
                     id = tagId,
                     name = trimmed,
@@ -351,7 +356,7 @@ class TaSaSRepository(
                     isMissing = !File(row.filePath).exists()
                 )
             }
-        }
+        }.flowOn(Dispatchers.IO)
 
     fun observeAllWorkspaceFiles(): Flow<List<GlobalSearchHit>> =
         combine(
@@ -388,15 +393,18 @@ class TaSaSRepository(
                     )
                 )
             }
-        }
+        }.flowOn(Dispatchers.IO)
 
     suspend fun importFiles(workspaceId: Long, files: List<File>): Int =
         withContext(Dispatchers.IO) {
             val collected = linkedMapOf<String, File>()
+            val visitedDirs = HashSet<String>()
 
             fun collect(entry: File, depth: Int = 0) {
                 if (!entry.exists() || depth > 16) return
                 if (entry.isDirectory) {
+                    val canonicalDir = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
+                    if (!visitedDirs.add(canonicalDir)) return
                     entry.listFiles().orEmpty()
                         .filter { !it.name.startsWith(".") }
                         .forEach { collect(it, depth + 1) }
@@ -429,6 +437,11 @@ class TaSaSRepository(
             }
 
             val enabledRules = automationDao.getEnabledAutoTagRules(workspaceId)
+            val compiledRules = if (enabledRules.isNotEmpty()) {
+                AutoTagEngine.compileRules(enabledRules)
+            } else {
+                null
+            }
 
             db.withTransaction {
                 for (candidate in prepared) {
@@ -452,20 +465,22 @@ class TaSaSRepository(
                     } else {
                         fileDao.insertFile(candidate)
                     }
-                    fileDao.insertWorkspaceFile(
+                    val insertedRow = fileDao.insertWorkspaceFile(
                         WorkspaceFileEntity(workspaceId = workspaceId, fileId = fileId)
                     )
-                    if (enabledRules.isNotEmpty()) {
-                        val ctx = AutoTagFileContext(
-                            filePath = candidate.filePath,
-                            displayName = candidate.displayName,
-                            mimeType = candidate.mimeType,
-                            sizeBytes = candidate.sizeBytes
-                        )
-                        val matchedTagNames = AutoTagEngine.evaluateRules(ctx, enabledRules)
-                        applyTagNamesInTransaction(workspaceId, fileId, matchedTagNames)
+                    if (insertedRow != -1L) {
+                        if (compiledRules != null) {
+                            val ctx = AutoTagFileContext(
+                                filePath = candidate.filePath,
+                                displayName = candidate.displayName,
+                                mimeType = candidate.mimeType,
+                                sizeBytes = candidate.sizeBytes
+                            )
+                            val matchedTagNames = compiledRules.evaluate(ctx)
+                            applyTagNamesInTransaction(workspaceId, fileId, matchedTagNames)
+                        }
+                        importedCount++
                     }
-                    importedCount++
                 }
             }
             importedCount
@@ -508,13 +523,12 @@ class TaSaSRepository(
     fun observeWatchedFolders(workspaceId: Long): Flow<List<WatchedFolderEntity>> =
         automationDao.observeWatchedFolders(workspaceId)
 
-    suspend fun getAllEnabledWatchedFolders(): List<WatchedFolderEntity> =
-        withContext(Dispatchers.IO) { automationDao.getAllEnabledWatchedFolders() }
-
     suspend fun addWatchedFolder(workspaceId: Long, dir: File, recursive: Boolean = true): Result<Long> =
         withContext(Dispatchers.IO) {
             runCatching {
-                require(dir.exists() && dir.isDirectory) { "Invalid folder" }
+                if (!dir.exists() || !dir.isDirectory) {
+                    throw LocalizedMessageException(R.string.err_invalid_folder)
+                }
                 val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
                 automationDao.insertWatchedFolder(
                     WatchedFolderEntity(
@@ -543,8 +557,11 @@ class TaSaSRepository(
         if (!dir.exists() || !dir.isDirectory) return@withContext 0
 
         val candidates = mutableListOf<File>()
+        val visitedDirs = HashSet<String>()
         fun collect(current: File, depth: Int) {
             if (depth > 16) return
+            val canonicalDir = runCatching { current.canonicalPath }.getOrDefault(current.absolutePath)
+            if (!visitedDirs.add(canonicalDir)) return
             current.listFiles().orEmpty()
                 .filter { !it.name.startsWith(".") }
                 .forEach { child ->
@@ -591,10 +608,27 @@ class TaSaSRepository(
 
     suspend fun saveAutoTagRule(rule: AutoTagRuleEntity): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(rule.name.trim().isNotEmpty()) { "Rule name cannot be empty" }
+            if (rule.name.trim().isEmpty()) {
+                throw LocalizedMessageException(R.string.err_rule_name_empty)
+            }
             if (rule.isScript) {
                 val err = AutoTagEngine.validateScript(rule.scriptBody)
                 require(err == null) { err ?: "Invalid script" }
+            } else {
+                val field = GuiMatchField.fromCode(rule.matchField)
+                val pattern = rule.matchPattern.trim()
+                when (field) {
+                    GuiMatchField.NAME_REGEX, GuiMatchField.PATH_REGEX -> {
+                        val err = AutoTagEngine.validateRegex(pattern)
+                        require(err == null) { err ?: "Invalid regex" }
+                    }
+                    GuiMatchField.SIZE_GT -> {
+                        if (AutoTagEngine.parseSizeBytes(pattern, defaultToMb = true) == null) {
+                            throw LocalizedMessageException(R.string.auto_tag_invalid_size)
+                        }
+                    }
+                    else -> Unit
+                }
             }
             val cleaned = rule.copy(name = rule.name.trim())
             if (cleaned.id == 0L) {
@@ -622,6 +656,7 @@ class TaSaSRepository(
         val rules = automationDao.getEnabledAutoTagRules(workspaceId)
         if (rules.isEmpty()) return@withContext 0
 
+        val compiledRules = AutoTagEngine.compileRules(rules)
         val workspaceFiles = fileDao.getFilesInWorkspace(workspaceId)
         var taggedFiles = 0
         db.withTransaction {
@@ -632,7 +667,7 @@ class TaSaSRepository(
                     mimeType = file.mimeType,
                     sizeBytes = file.sizeBytes
                 )
-                val matched = AutoTagEngine.evaluateRules(ctx, rules)
+                val matched = compiledRules.evaluate(ctx)
                 if (matched.isNotEmpty()) {
                     applyTagNamesInTransaction(workspaceId, file.id, matched)
                     taggedFiles++
@@ -703,21 +738,21 @@ class TaSaSRepository(
     ) = withContext(Dispatchers.IO) {
         if (fileIds.isEmpty() || (tagsToAdd.isEmpty() && tagsToRemove.isEmpty())) return@withContext
         db.withTransaction {
-            for (tagId in tagsToAdd) {
-                for (fileId in fileIds) {
-                    val nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
-                    fileDao.insertWorkspaceFileTag(
-                        WorkspaceFileTagEntity(
-                            workspaceId = workspaceId,
-                            fileId = fileId,
-                            tagId = tagId,
-                            sortOrder = nextOrder
+            for (fileId in fileIds) {
+                if (tagsToAdd.isNotEmpty()) {
+                    var nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
+                    for (tagId in tagsToAdd) {
+                        fileDao.insertWorkspaceFileTag(
+                            WorkspaceFileTagEntity(
+                                workspaceId = workspaceId,
+                                fileId = fileId,
+                                tagId = tagId,
+                                sortOrder = nextOrder++
+                            )
                         )
-                    )
+                    }
                 }
-            }
-            for (tagId in tagsToRemove) {
-                for (fileId in fileIds) {
+                for (tagId in tagsToRemove) {
                     fileDao.deleteWorkspaceFileTag(workspaceId, fileId, tagId)
                 }
             }
@@ -733,40 +768,18 @@ class TaSaSRepository(
         fileDao.updateFileTagTimestamp(workspaceId, fileId, tagId, timestampMs)
     }
 
-    suspend fun batchAddTag(workspaceId: Long, fileIds: Collection<Long>, tagId: Long) =
-        withContext(Dispatchers.IO) {
-            db.withTransaction {
-                for (fileId in fileIds) {
-                    val nextOrder = (fileDao.getMaxTagSortOrder(workspaceId, fileId) ?: -1) + 1
-                    fileDao.insertWorkspaceFileTag(
-                        WorkspaceFileTagEntity(
-                            workspaceId = workspaceId,
-                            fileId = fileId,
-                            tagId = tagId,
-                            sortOrder = nextOrder
-                        )
-                    )
-                }
-            }
-        }
-
-    suspend fun batchRemoveTag(workspaceId: Long, fileIds: Collection<Long>, tagId: Long) =
-        withContext(Dispatchers.IO) {
-            db.withTransaction {
-                for (fileId in fileIds) {
-                    fileDao.deleteWorkspaceFileTag(workspaceId, fileId, tagId)
-                }
-            }
-        }
-
     // --- Broken-link recovery ---
 
     suspend fun relinkFile(fileId: Long, newFile: File): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(newFile.exists() && newFile.isFile) { "所选文件不存在" }
+            if (!newFile.exists() || !newFile.isFile) {
+                throw LocalizedMessageException(R.string.err_relink_file_missing)
+            }
             val canonicalPath = runCatching { newFile.canonicalPath }.getOrDefault(newFile.absolutePath)
             val conflict = fileDao.findByPath(canonicalPath)
-            require(conflict == null || conflict.id == fileId) { "该路径的文件已在管理列表中" }
+            if (conflict != null && conflict.id != fileId) {
+                throw LocalizedMessageException(R.string.err_relink_path_conflict)
+            }
 
             val hash = runCatching { FileFingerprint.compute(newFile) }.getOrDefault("")
             fileDao.updateFileMetadata(

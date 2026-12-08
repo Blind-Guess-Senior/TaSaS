@@ -8,6 +8,7 @@ import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
+import java.util.Locale
 
 /**
  * Resolves effective display colors for color groups and tags:
@@ -80,14 +81,14 @@ object TagColorResolver {
         colorGroupsById: Map<Long, ColorGroupItem>
     ): List<TagItem> {
         return when (sortOrder) {
-            TagSortOrder.NAME_ASC -> tags.sortedBy { it.name.lowercase() }
+            TagSortOrder.NAME_ASC -> tags.sortedBy { it.name.lowercase(Locale.ROOT) }
             TagSortOrder.CREATED_DESC -> tags.sortedWith(
                 compareByDescending<TagItem> { it.createdAt }
-                    .thenBy { it.name.lowercase() }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
             )
             TagSortOrder.UPDATED_DESC -> tags.sortedWith(
                 compareByDescending<TagItem> { it.updatedAt }
-                    .thenBy { it.name.lowercase() }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
             )
             TagSortOrder.COLOR -> tags.sortedWith(
                 compareBy<TagItem>(
@@ -110,7 +111,7 @@ object TagColorResolver {
                             0f
                         }
                     },
-                    { it.name.lowercase() }
+                    { it.name.lowercase(Locale.ROOT) }
                 )
             )
         }
@@ -124,6 +125,6 @@ object TagColorResolver {
 
     fun toHex(color: Color): String {
         val argb = color.toArgb()
-        return String.format("#%06X", argb and 0xFFFFFF)
+        return String.format(Locale.US, "#%06X", argb and 0xFFFFFF)
     }
 }

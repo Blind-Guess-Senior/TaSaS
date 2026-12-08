@@ -82,7 +82,8 @@ data class UserPreferences(
     val tagSortOrder: TagSortOrder = TagSortOrder.NAME_ASC,
     val tagGroupByColor: Boolean = false,
     val wallpaperTagColors: Boolean = false,
-    val showColorGroupNames: Boolean = false
+    val showColorGroupNames: Boolean = false,
+    val tagBarExpanded: Boolean = false
 )
 
 object TagColorPalette {

@@ -367,4 +367,18 @@ class TaSaSRepositoryTest {
         assertEquals(listOf("PDF"), repo.observeWorkspaceFiles(wsA).first().single().tags.map { it.name })
         assertTrue(repo.observeWorkspaceFiles(wsB).first().single().tags.isEmpty())
     }
+
+    @Test
+    fun reimportingExistingFileReturnsZeroAndSortOrderIncreasesAfterDelete() = runTest {
+        val wsA = repo.createWorkspace("A").getOrThrow()
+        val wsB = repo.createWorkspace("B").getOrThrow()
+        repo.deleteWorkspace(wsA).getOrThrow()
+        val wsC = repo.createWorkspace("C").getOrThrow()
+        val entities = db.workspaceDao().getAll()
+        assertTrue(entities.first { it.id == wsC }.sortOrder > entities.first { it.id == wsB }.sortOrder)
+
+        val f = tempFolder.newFile("dup.txt").apply { writeText("hello") }
+        assertEquals(1, repo.importFiles(wsB, listOf(f)))
+        assertEquals(0, repo.importFiles(wsB, listOf(f)))
+    }
 }

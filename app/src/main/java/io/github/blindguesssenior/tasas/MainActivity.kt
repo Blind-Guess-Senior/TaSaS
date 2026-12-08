@@ -82,7 +82,6 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     val kaoDismissedForSession by viewModel.kaoDismissedForSession.collectAsStateWithLifecycle()
     val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
     val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
-    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
     var hasStoragePermission by remember { mutableStateOf(FileActions.hasAllFilesAccess()) }
 
@@ -100,10 +99,10 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(snackbarMessage) {
-        val msg = snackbarMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
-        viewModel.clearSnackbar()
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
     }
 
     TaSaSTheme(

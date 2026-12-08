@@ -42,6 +42,9 @@ interface WorkspaceDao {
     @Query("SELECT COUNT(*) FROM workspaces")
     suspend fun count(): Int
 
+    @Query("SELECT MAX(sort_order) FROM workspaces")
+    suspend fun getMaxSortOrder(): Int?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(workspace: WorkspaceEntity): Long
 

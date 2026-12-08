@@ -34,6 +34,7 @@ class UserPreferencesRepository(private val context: Context) {
         val TAG_GROUP_BY_COLOR = booleanPreferencesKey("tag_group_by_color")
         val WALLPAPER_TAG_COLORS = booleanPreferencesKey("wallpaper_tag_colors")
         val SHOW_COLOR_GROUP_NAMES = booleanPreferencesKey("show_color_group_names")
+        val TAG_BAR_EXPANDED = booleanPreferencesKey("tag_bar_expanded")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -59,7 +60,8 @@ class UserPreferencesRepository(private val context: Context) {
                 ?: TagSortOrder.NAME_ASC,
             tagGroupByColor = prefs[Keys.TAG_GROUP_BY_COLOR] ?: false,
             wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: false,
-            showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: false
+            showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: false,
+            tagBarExpanded = prefs[Keys.TAG_BAR_EXPANDED] ?: false
         )
     }
 
@@ -114,5 +116,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setShowColorGroupNames(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SHOW_COLOR_GROUP_NAMES] = enabled }
+    }
+
+    suspend fun setTagBarExpanded(expanded: Boolean) {
+        context.dataStore.edit { it[Keys.TAG_BAR_EXPANDED] = expanded }
     }
 }

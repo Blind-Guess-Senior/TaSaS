@@ -222,9 +222,6 @@ interface FileDao {
     )
     suspend fun getFilePathsInWorkspace(workspaceId: Long): List<String>
 
-    @Query("SELECT * FROM managed_files WHERE size_bytes = :sizeBytes AND partial_hash = :partialHash")
-    suspend fun findByFingerprint(sizeBytes: Long, partialHash: String): List<ManagedFileEntity>
-
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertFile(file: ManagedFileEntity): Long
 
@@ -251,7 +248,7 @@ interface FileDao {
     )
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertWorkspaceFile(workspaceFile: WorkspaceFileEntity)
+    suspend fun insertWorkspaceFile(workspaceFile: WorkspaceFileEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertWorkspaceFileTag(workspaceFileTag: WorkspaceFileTagEntity)

@@ -24,16 +24,24 @@ import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.util.LocalizedMessageException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 data class LibraryFilterState(
     val selectedTagIds: Set<Long> = emptySet(),
@@ -72,6 +80,7 @@ class MainViewModel(
     private val repo get() = container.repository
     private val prefsRepo get() = container.preferencesRepository
     private val backupManager get() = container.backupManager
+
     private fun str(resId: Int, vararg args: Any): String = container.appContext.getString(resId, *args)
     private fun errorMessage(t: Throwable): String = when (t) {
         is LocalizedMessageException -> t.resolve(container.appContext)
@@ -80,9 +89,11 @@ class MainViewModel(
 
     private val _filter = MutableStateFlow(LibraryFilterState())
     private val _selectedFileIds = MutableStateFlow<Set<Long>>(emptySet())
-    private val _isBusy = MutableStateFlow(false)
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    private val _busyCount = MutableStateFlow(0)
+    private val _isBusyFlow = _busyCount.map { it > 0 }
+
+    private val _snackbarChannel = Channel<String>(Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarChannel.receiveAsFlow()
 
     private val _searchState = MutableStateFlow(SearchState())
     val searchState: StateFlow<SearchState> = _searchState.asStateFlow()
@@ -96,17 +107,17 @@ class MainViewModel(
         UserPreferences()
     )
 
-    private val workspacesFlow = container.dbGeneration.flatMapLatest {
-        repo.observeWorkspaces()
-    }
+    private val workspacesFlow = container.dbGeneration
+        .flatMapLatest { repo.observeWorkspaces() }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    private val allGlobalTagsFlow = container.dbGeneration.flatMapLatest {
-        repo.observeAllTags()
-    }
+    private val allGlobalTagsFlow = container.dbGeneration
+        .flatMapLatest { repo.observeAllTags() }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    private val allColorGroupsFlow = container.dbGeneration.flatMapLatest {
-        repo.observeAllColorGroups()
-    }
+    private val allColorGroupsFlow = container.dbGeneration
+        .flatMapLatest { repo.observeAllColorGroups() }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     val allColorGroups: StateFlow<List<ColorGroupItem>> = allColorGroupsFlow.stateIn(
         viewModelScope,
@@ -116,22 +127,25 @@ class MainViewModel(
 
     private val activeWorkspaceFlow = combine(workspacesFlow, preferences) { list, prefs ->
         list.firstOrNull { it.id == prefs.activeWorkspaceId } ?: list.firstOrNull()
-    }
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private val workspaceColorGroupsFlow = combine(container.dbGeneration, activeWorkspaceFlow) { _, ws -> ws }
         .flatMapLatest { ws ->
             if (ws == null) flowOf(emptyList()) else repo.observeColorGroups(ws.id)
         }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private val workspaceTagsFlow = combine(container.dbGeneration, activeWorkspaceFlow) { _, ws -> ws }
         .flatMapLatest { ws ->
             if (ws == null) flowOf(emptyList()) else repo.observeWorkspaceTags(ws.id)
         }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private val workspaceFilesFlow = combine(container.dbGeneration, activeWorkspaceFlow) { _, ws -> ws }
         .flatMapLatest { ws ->
             if (ws == null) flowOf(emptyList()) else repo.observeWorkspaceFiles(ws.id)
         }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private val baseDataFlow = combine(
         workspacesFlow,
@@ -150,7 +164,7 @@ class MainViewModel(
         _filter,
         _selectedFileIds,
         preferences,
-        _isBusy
+        _isBusyFlow
     ) { base, filter, selectedIds, prefs, busy ->
         val filtered = applyFilterAndSort(base.files, filter, prefs.sortOrder)
         val visibleIds = filtered.mapTo(HashSet(filtered.size)) { it.id }
@@ -206,20 +220,19 @@ class MainViewModel(
     val searchHits: StateFlow<List<GlobalSearchHit>> = combine(
         container.dbGeneration.flatMapLatest { repo.observeAllWorkspaceFiles() },
         activeWorkspaceFlow,
-        allColorGroupsFlow,
-        preferences,
+        workspaceColorGroupsFlow,
         _searchState
-    ) { allHits, activeWs, allGroups, _, search ->
+    ) { allHits, activeWs, wsGroups, search ->
         val scopedHits = when {
             search.searchAllWorkspaces -> allHits
             activeWs == null -> emptyList()
             else -> allHits.filter { it.workspaceId == activeWs.id }
         }
-        val groupsById = allGroups.associateBy { it.id }
+        val groupsById = wsGroups.associateBy { it.id }
         val parsed = SearchQueryParser.parse(search.query)
         scopedHits.filter { hit ->
             val matchesQuery = SearchQueryParser.matches(hit.file, parsed)
-            val fileTagIds = hit.file.tags.map { it.id }.toSet()
+            val fileTagIds = hit.file.tags.mapTo(HashSet(hit.file.tags.size)) { it.id }
             val matchesTags = if (search.selectedTagIds.isEmpty()) {
                 true
             } else {
@@ -228,16 +241,16 @@ class MainViewModel(
                     FilterMode.OR -> search.selectedTagIds.any { it in fileTagIds }
                 }
             }
-            val matchesColors = if (search.selectedColorKeys.isEmpty()) {
+            val matchesColors = if (search.searchAllWorkspaces || search.selectedColorKeys.isEmpty()) {
                 true
             } else {
-                val fileColorKeys = hit.file.tags.mapNotNull {
+                val fileColorKeys = hit.file.tags.mapNotNullTo(HashSet()) {
                     TagColorResolver.colorBucketKey(it, groupsById)
-                }.toSet()
+                }
                 search.selectedColorKeys.any { it in fileColorKeys }
             }
             matchesQuery && matchesTags && matchesColors
-        }.sortedBy { it.file.displayName.lowercase() }
+        }.sortedBy { it.file.displayName.lowercase(Locale.ROOT) }
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -247,14 +260,18 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             val defaultId = repo.ensureDefaultWorkspace()
-            if (preferences.value.activeWorkspaceId == null) {
+            if (prefsRepo.preferences.first().activeWorkspaceId == null) {
                 prefsRepo.setActiveWorkspaceId(defaultId)
             }
         }
-        // Keep selection strictly synchronized with the currently visible filtered list
+        // Keep selection strictly synchronized with the currently visible filtered list (#36)
         viewModelScope.launch {
             combine(workspaceFilesFlow, _filter) { files, filter ->
-                applyFilterAndSort(files, filter, SortOrder.NAME_ASC).mapTo(HashSet()) { it.id }
+                buildSet {
+                    for (file in files) {
+                        if (matchesLibraryFilter(file, filter)) add(file.id)
+                    }
+                }
             }.collect { visibleIds ->
                 val cur = _selectedFileIds.value
                 if (cur.isNotEmpty()) {
@@ -267,12 +284,17 @@ class MainViewModel(
         }
     }
 
-    fun clearSnackbar() {
-        _snackbarMessage.value = null
+    private suspend inline fun <T> withBusy(block: () -> T): T {
+        _busyCount.update { it + 1 }
+        return try {
+            block()
+        } finally {
+            _busyCount.update { (it - 1).coerceAtLeast(0) }
+        }
     }
 
     private fun showMessage(msg: String) {
-        _snackbarMessage.value = msg
+        _snackbarChannel.trySend(msg)
     }
 
     // --- Workspace actions ---
@@ -295,7 +317,7 @@ class MainViewModel(
                     _selectedFileIds.value = emptySet()
                     showMessage(str(R.string.msg_workspace_created, name.trim()))
                 }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -303,7 +325,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.renameWorkspace(id, newName)
                 .onSuccess { showMessage(str(R.string.msg_workspace_renamed, newName.trim())) }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -319,7 +341,7 @@ class MainViewModel(
                     _selectedFileIds.value = emptySet()
                     showMessage(str(R.string.msg_workspace_deleted))
                 }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -381,6 +403,7 @@ class MainViewModel(
 
     fun toggleSearchColorKey(colorKey: String) {
         val cur = _searchState.value
+        if (cur.searchAllWorkspaces) return
         val next = if (colorKey in cur.selectedColorKeys) {
             cur.selectedColorKeys - colorKey
         } else {
@@ -459,6 +482,10 @@ class MainViewModel(
         viewModelScope.launch { prefsRepo.setShowColorGroupNames(enabled) }
     }
 
+    fun setTagBarExpanded(expanded: Boolean) {
+        viewModelScope.launch { prefsRepo.setTagBarExpanded(expanded) }
+    }
+
     // --- Color Groups ---
 
     fun createColorGroup(name: String, colorArgb: Int, onCreated: (Long) -> Unit = {}) {
@@ -466,14 +493,14 @@ class MainViewModel(
         viewModelScope.launch {
             repo.createColorGroup(wsId, name, colorArgb)
                 .onSuccess { onCreated(it) }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
     fun updateColorGroup(id: Long, name: String, colorArgb: Int) {
         viewModelScope.launch {
             repo.updateColorGroup(id, name, colorArgb)
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -488,12 +515,9 @@ class MainViewModel(
     fun importFiles(files: List<File>) {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
-            _isBusy.value = true
-            try {
+            withBusy {
                 val count = repo.importFiles(wsId, files)
                 showMessage(str(R.string.msg_files_imported, count))
-            } finally {
-                _isBusy.value = false
             }
         }
     }
@@ -524,10 +548,8 @@ class MainViewModel(
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
             repo.createOrAttachTagToWorkspace(wsId, name, colorArgb, colorGroupId)
-                .onSuccess { tagId ->
-                    onCreated(tagId)
-                }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onSuccess { tagId -> onCreated(tagId) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -535,7 +557,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.updateTag(tagId, newName, colorArgb, colorGroupId)
                 .onSuccess { showMessage(str(R.string.msg_tag_updated)) }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -576,51 +598,25 @@ class MainViewModel(
         }
     }
 
-    fun setFileTagTimestamp(fileId: Long, tagId: Long, timestampMs: Long?) {
-        val wsId = libraryState.value.activeWorkspace?.id ?: return
-        viewModelScope.launch {
-            repo.setFileTagTimestamp(wsId, fileId, tagId, timestampMs)
-        }
-    }
-
-    fun batchAddTag(fileIds: Collection<Long>, tagId: Long) {
-        val wsId = libraryState.value.activeWorkspace?.id ?: return
-        viewModelScope.launch {
-            repo.batchAddTag(wsId, fileIds, tagId)
-            showMessage(str(R.string.msg_batch_tag_added, fileIds.size))
-        }
-    }
-
-    fun batchRemoveTag(fileIds: Collection<Long>, tagId: Long) {
-        val wsId = libraryState.value.activeWorkspace?.id ?: return
-        viewModelScope.launch {
-            repo.batchRemoveTag(wsId, fileIds, tagId)
-            showMessage(str(R.string.msg_batch_tag_removed, fileIds.size))
-        }
-    }
-
     // --- Broken-link recovery ---
 
     fun relinkFile(fileId: Long, newFile: File) {
         viewModelScope.launch {
             repo.relinkFile(fileId, newFile)
                 .onSuccess { showMessage(str(R.string.msg_relinked, newFile.name)) }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
     fun recoverMissingFiles(rootDir: File) {
         viewModelScope.launch {
-            _isBusy.value = true
-            try {
+            withBusy {
                 val count = repo.recoverMissingFilesInDirectory(rootDir)
                 if (count > 0) {
                     showMessage(str(R.string.msg_recovered_count, count))
                 } else {
                     showMessage(str(R.string.msg_recovered_none))
                 }
-            } finally {
-                _isBusy.value = false
             }
         }
     }
@@ -630,8 +626,7 @@ class MainViewModel(
     fun addWatchedFolder(dir: File, recursive: Boolean = true) {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
-            _isBusy.value = true
-            try {
+            withBusy {
                 repo.addWatchedFolder(wsId, dir, recursive)
                     .onSuccess {
                         val imported = repo.syncWatchedFoldersForWorkspace(wsId)
@@ -641,9 +636,7 @@ class MainViewModel(
                             showMessage(str(R.string.msg_watched_folder_added))
                         }
                     }
-                    .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
-            } finally {
-                _isBusy.value = false
+                    .onFailure { showMessage(errorMessage(it)) }
             }
         }
     }
@@ -669,22 +662,20 @@ class MainViewModel(
 
     fun syncWatchedFolders(silent: Boolean = false) {
         viewModelScope.launch {
-            if (!silent) _isBusy.value = true
-            try {
+            val runSync: suspend () -> Unit = {
                 val count = if (silent) {
                     repo.syncAllEnabledWatchedFolders()
                 } else {
-                    val wsId = libraryState.value.activeWorkspace?.id ?: return@launch
-                    repo.syncWatchedFoldersForWorkspace(wsId)
+                    val wsId = libraryState.value.activeWorkspace?.id
+                    if (wsId != null) repo.syncWatchedFoldersForWorkspace(wsId) else 0
                 }
                 if (count > 0) {
                     showMessage(str(R.string.msg_sync_imported_count, count))
                 } else if (!silent) {
                     showMessage(str(R.string.msg_sync_up_to_date))
                 }
-            } finally {
-                if (!silent) _isBusy.value = false
             }
+            if (silent) runSync() else withBusy { runSync() }
         }
     }
 
@@ -694,7 +685,7 @@ class MainViewModel(
             val scoped = if (rule.workspaceId == 0L) rule.copy(workspaceId = wsId) else rule
             repo.saveAutoTagRule(scoped)
                 .onSuccess { showMessage(str(R.string.msg_rule_saved)) }
-                .onFailure { showMessage(it.message ?: str(R.string.msg_operation_failed)) }
+                .onFailure { showMessage(errorMessage(it)) }
         }
     }
 
@@ -714,16 +705,13 @@ class MainViewModel(
     fun applyAutoTagRulesToActiveWorkspace() {
         val wsId = libraryState.value.activeWorkspace?.id ?: return
         viewModelScope.launch {
-            _isBusy.value = true
-            try {
+            withBusy {
                 val count = repo.applyAutoTagRulesToWorkspace(wsId)
                 if (count > 0) {
                     showMessage(str(R.string.msg_rules_applied_count, count))
                 } else {
                     showMessage(str(R.string.msg_rules_applied_none))
                 }
-            } finally {
-                _isBusy.value = false
             }
         }
     }
@@ -732,21 +720,17 @@ class MainViewModel(
 
     fun exportDatabaseBackup(uri: Uri) {
         viewModelScope.launch {
-            _isBusy.value = true
-            try {
+            withBusy {
                 backupManager.exportBackup(uri)
                     .onSuccess { showMessage(str(R.string.msg_backup_exported)) }
                     .onFailure { showMessage(errorMessage(it)) }
-            } finally {
-                _isBusy.value = false
             }
         }
     }
 
     fun restoreDatabaseBackup(uri: Uri) {
         viewModelScope.launch {
-            _isBusy.value = true
-            try {
+            withBusy {
                 backupManager.restoreBackup(uri)
                     .onSuccess {
                         val wsId = repo.ensureDefaultWorkspace()
@@ -756,9 +740,20 @@ class MainViewModel(
                         showMessage(str(R.string.msg_backup_restored))
                     }
                     .onFailure { showMessage(errorMessage(it)) }
-            } finally {
-                _isBusy.value = false
             }
+        }
+    }
+
+    private fun matchesLibraryFilter(file: FileItem, filter: LibraryFilterState): Boolean = when {
+        filter.untaggedOnly -> file.tags.isEmpty()
+        filter.selectedTagIds.isEmpty() -> true
+        filter.filterMode == FilterMode.AND -> {
+            val fileTagIds = file.tags.mapTo(HashSet(file.tags.size)) { it.id }
+            filter.selectedTagIds.all { it in fileTagIds }
+        }
+        else -> {
+            val fileTagIds = file.tags.mapTo(HashSet(file.tags.size)) { it.id }
+            filter.selectedTagIds.any { it in fileTagIds }
         }
     }
 
@@ -767,23 +762,9 @@ class MainViewModel(
         filter: LibraryFilterState,
         sortOrder: SortOrder
     ): List<FileItem> {
-        val filtered = files.filter { file ->
-            when {
-                filter.untaggedOnly -> file.tags.isEmpty()
-                filter.selectedTagIds.isEmpty() -> true
-                filter.filterMode == FilterMode.AND -> {
-                    val fileTagIds = file.tags.map { it.id }.toSet()
-                    filter.selectedTagIds.all { it in fileTagIds }
-                }
-                else -> {
-                    val fileTagIds = file.tags.map { it.id }.toSet()
-                    filter.selectedTagIds.any { it in fileTagIds }
-                }
-            }
-        }
-
+        val filtered = files.filter { matchesLibraryFilter(it, filter) }
         return when (sortOrder) {
-            SortOrder.NAME_ASC -> filtered.sortedBy { it.displayName.lowercase() }
+            SortOrder.NAME_ASC -> filtered.sortedBy { it.displayName.lowercase(Locale.ROOT) }
             SortOrder.ADDED_DESC -> filtered.sortedByDescending { it.addedAt }
             SortOrder.MODIFIED_DESC -> filtered.sortedByDescending { it.lastModified }
             SortOrder.SIZE_DESC -> filtered.sortedByDescending { it.sizeBytes }

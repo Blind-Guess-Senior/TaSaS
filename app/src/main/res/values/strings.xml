@@ -213,4 +213,12 @@
     <string name="err_backup_integrity_failed">SQLite integrity check failed</string>
     <string name="err_backup_unsupported_version">Unsupported backup schema version (v%1$d, max v%2$d)</string>
     <string name="err_backup_missing_tables">Incompatible backup file (missing tables: %1$s)</string>
+    <string name="err_workspace_name_empty">Workspace name cannot be empty</string>
+    <string name="err_workspace_keep_one">At least one workspace must remain</string>
+    <string name="err_color_group_not_found">Tag group not found</string>
+    <string name="err_tag_name_empty">Tag name cannot be empty</string>
+    <string name="err_invalid_folder">Invalid folder</string>
+    <string name="err_rule_name_empty">Rule name cannot be empty</string>
+    <string name="err_relink_file_missing">Selected file does not exist</string>
+    <string name="err_relink_path_conflict">A file at this path is already managed</string>
 </resources>

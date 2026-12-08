@@ -78,9 +78,12 @@ object FileFingerprint {
         if (remainingBySize.isEmpty()) return emptyMap()
 
         val matches = mutableMapOf<Long, File>()
+        val visitedDirs = HashSet<String>()
 
         fun walk(dir: File, depth: Int) {
             if (depth > maxDepth || remainingBySize.isEmpty()) return
+            val canonicalDir = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!visitedDirs.add(canonicalDir)) return
             val children = dir.listFiles() ?: return
             for (child in children) {
                 if (remainingBySize.isEmpty()) return
