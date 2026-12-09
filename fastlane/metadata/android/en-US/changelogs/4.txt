@@ -1,0 +1,6 @@
+v0.3.0:
+- Add workspace-scoped Folder Sync and Auto-Tagging (GUI rules, native regex with capture-group expansion, and declarative DSL)
+- Add custom Color Groups, Material You wallpaper palette mode, HSV color picker, color sort/group modes, and color filtering in Search
+- Strictly scope tags, color groups, watched folders, and auto-tag rules to each workspace (DB v3)
+- Overhaul SearchScreen, TagManagerSheet, and tagging sheets with group filters and clearer visual separation
+- Harden database/backup restore, thumbnail caching, video frame picker, async FilePicker loading, and background I/O performance
