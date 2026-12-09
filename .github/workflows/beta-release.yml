@@ -1,9 +1,9 @@
-name: Automated Beta Release
+name: Beta Release
 
 on:
-  schedule:
-    # Run every 2 days at 02:00 UTC
-    - cron: "0 2 */2 * *"
+  push:
+    tags:
+      - "v*-beta.*"
   workflow_dispatch:
 
 permissions:
@@ -18,84 +18,68 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check for new commits and compute SemVer beta version
+      - name: Compute SemVer beta version
         id: check
         run: |
-          HEAD_SHA=$(git rev-parse HEAD)
           MINUTE_TS=$(( $(date -u +%s) / 60 ))
-
           LATEST_STABLE_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
-          if [ -n "$LATEST_STABLE_TAG" ]; then
-            LATEST_STABLE_SHA=$(git rev-list -n 1 "$LATEST_STABLE_TAG")
-          else
-            LATEST_STABLE_SHA=""
-          fi
-
           LAST_BETA_TAG=$(git tag --list 'v*-beta.*' --sort=-v:refname | head -n 1 || true)
-          if [ -n "$LAST_BETA_TAG" ]; then
-            LAST_BETA_SHA=$(git rev-list -n 1 "$LAST_BETA_TAG")
+
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+            VERSION_NAME="${TAG_NAME#v}"
+            SERIES_BASE="${VERSION_NAME%%-beta.*}"
+            PREV_SERIES_BETA=$(git tag --list "v${SERIES_BASE}-beta.*" --sort=-v:refname | grep -Fxv "$TAG_NAME" | head -n 1 || true)
+            CHANGELOG_BASE="${PREV_SERIES_BETA:-${LATEST_STABLE_TAG:-}}"
           else
-            LAST_BETA_SHA=""
-          fi
+            GRADLE_VERSION=$(sed -n 's/.*?: "\([0-9]\+\.[0-9]\+\.[0-9]\+\)".*/\1/p' app/build.gradle.kts | head -n 1 || true)
+            STABLE_VER="${LATEST_STABLE_TAG#v}"
 
-          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && { [ "$HEAD_SHA" = "$LAST_BETA_SHA" ] || [ "$HEAD_SHA" = "$LATEST_STABLE_SHA" ]; }; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "No new commits since latest release/beta ($HEAD_SHA); skipping beta release."
-            exit 0
-          fi
-
-          GRADLE_VERSION=$(sed -n 's/.*?: "\([0-9]\+\.[0-9]\+\.[0-9]\+\)".*/\1/p' app/build.gradle.kts | head -n 1 || true)
-          STABLE_VER="${LATEST_STABLE_TAG#v}"
-
-          if [ -n "$STABLE_VER" ]; then
-            if [ -n "$GRADLE_VERSION" ] && [ "$GRADLE_VERSION" != "$STABLE_VER" ] && [ "$(printf '%s\n%s\n' "$STABLE_VER" "$GRADLE_VERSION" | sort -V | tail -n 1)" = "$GRADLE_VERSION" ]; then
-              NEXT_BASE="$GRADLE_VERSION"
+            if [ -n "$STABLE_VER" ]; then
+              if [ -n "$GRADLE_VERSION" ] && [ "$GRADLE_VERSION" != "$STABLE_VER" ] && [ "$(printf '%s\n%s\n' "$STABLE_VER" "$GRADLE_VERSION" | sort -V | tail -n 1)" = "$GRADLE_VERSION" ]; then
+                NEXT_BASE="$GRADLE_VERSION"
+              else
+                IFS=. read -r MAJ MIN PAT <<< "$STABLE_VER"
+                NEXT_BASE="${MAJ}.${MIN}.$((PAT + 1))"
+              fi
             else
-              IFS=. read -r MAJ MIN PAT <<< "$STABLE_VER"
-              NEXT_BASE="${MAJ}.${MIN}.$((PAT + 1))"
+              NEXT_BASE="${GRADLE_VERSION:-0.1.0}"
             fi
-          else
-            NEXT_BASE="${GRADLE_VERSION:-0.1.0}"
+
+            LAST_SERIES_BETA=$(git tag --list "v${NEXT_BASE}-beta.*" --sort=-v:refname | head -n 1 || true)
+            if [ -n "$LAST_SERIES_BETA" ]; then
+              LAST_NUM="${LAST_SERIES_BETA##*.}"
+              BETA_NUM=$((LAST_NUM + 1))
+              CHANGELOG_BASE="$LAST_SERIES_BETA"
+            else
+              BETA_NUM=1
+              CHANGELOG_BASE="${LATEST_STABLE_TAG:-$LAST_BETA_TAG}"
+            fi
+
+            VERSION_NAME="${NEXT_BASE}-beta.${BETA_NUM}"
+            TAG_NAME="v${VERSION_NAME}"
           fi
 
-          LAST_SERIES_BETA=$(git tag --list "v${NEXT_BASE}-beta.*" --sort=-v:refname | head -n 1 || true)
-          if [ -n "$LAST_SERIES_BETA" ]; then
-            LAST_NUM="${LAST_SERIES_BETA##*.}"
-            BETA_NUM=$((LAST_NUM + 1))
-            CHANGELOG_BASE="$LAST_SERIES_BETA"
-          else
-            BETA_NUM=1
-            CHANGELOG_BASE="${LATEST_STABLE_TAG:-$LAST_BETA_TAG}"
-          fi
-
-          VERSION_NAME="${NEXT_BASE}-beta.${BETA_NUM}"
-          TAG_NAME="v${VERSION_NAME}"
-
-          echo "should_release=true" >> "$GITHUB_OUTPUT"
           echo "last_tag=$CHANGELOG_BASE" >> "$GITHUB_OUTPUT"
           echo "version_code=$MINUTE_TS" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
-        if: steps.check.outputs.should_release == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        if: steps.check.outputs.should_release == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.8"
 
       - name: Run unit tests
-        if: steps.check.outputs.should_release == 'true'
         run: gradle testDebugUnitTest --no-daemon
 
       - name: Build Beta APK
-        if: steps.check.outputs.should_release == 'true'
         id: build
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -120,7 +104,6 @@ jobs:
           echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog
-        if: steps.check.outputs.should_release == 'true'
         id: notes
         run: |
           LAST_TAG="${{ steps.check.outputs.last_tag }}"
@@ -140,7 +123,6 @@ jobs:
           } > /tmp/beta_notes.md
 
       - name: Publish Beta Pre-release
-        if: steps.check.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -151,7 +133,6 @@ jobs:
             --notes-file /tmp/beta_notes.md
 
       - name: Notify F-Droid Repo
-        if: steps.check.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
         run: |
