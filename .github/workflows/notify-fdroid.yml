@@ -1,4 +1,5 @@
 name: Notify F-Droid Repo
+run-name: Notify F-Droid Repo (${{ github.event.release.tag_name }})
 
 on:
   release:
