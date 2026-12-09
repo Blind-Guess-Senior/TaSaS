@@ -1,0 +1,21 @@
+name: Notify F-Droid Repo
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  notify:
+    # Beta pre-releases already notify directly at the end of beta-release.yml
+    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger fdroid deploy workflow
+        env:
+          GH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::FDROID_DISPATCH_TOKEN is not set; skipping automatic F-Droid repo trigger."
+            exit 0
+          fi
+          gh workflow run deploy.yml --repo Blind-Guess-Senior/fdroid

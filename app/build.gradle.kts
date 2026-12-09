@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.blindguesssenior.tasas"
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = System.getenv("TASAS_VERSION_CODE")?.toIntOrNull() ?: 3
+        versionName = System.getenv("TASAS_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -56,6 +56,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            matchingFallbacks += listOf("release")
         }
     }
 

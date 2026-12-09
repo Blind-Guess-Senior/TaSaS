@@ -18,27 +18,64 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check for new commits since last beta tag
+      - name: Check for new commits and compute SemVer beta version
         id: check
         run: |
           HEAD_SHA=$(git rev-parse HEAD)
-          SHORT_SHA=$(git rev-parse --short HEAD)
-          LAST_BETA_TAG=$(git tag --list 'beta-*' --sort=-creatordate | head -n 1 || true)
+          MINUTE_TS=$(( $(date -u +%s) / 60 ))
+
+          LATEST_STABLE_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          if [ -n "$LATEST_STABLE_TAG" ]; then
+            LATEST_STABLE_SHA=$(git rev-list -n 1 "$LATEST_STABLE_TAG")
+          else
+            LATEST_STABLE_SHA=""
+          fi
+
+          LAST_BETA_TAG=$(git tag --list 'v*-beta.*' --sort=-v:refname | head -n 1 || true)
           if [ -n "$LAST_BETA_TAG" ]; then
             LAST_BETA_SHA=$(git rev-list -n 1 "$LAST_BETA_TAG")
           else
             LAST_BETA_SHA=""
           fi
 
-          if [ "$HEAD_SHA" = "$LAST_BETA_SHA" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && { [ "$HEAD_SHA" = "$LAST_BETA_SHA" ] || [ "$HEAD_SHA" = "$LATEST_STABLE_SHA" ]; }; then
             echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "No new commits since $LAST_BETA_TAG ($LAST_BETA_SHA); skipping beta release."
-          else
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
-            echo "last_tag=$LAST_BETA_TAG" >> "$GITHUB_OUTPUT"
-            echo "tag_name=beta-$(date -u +%Y%m%d)-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+            echo "No new commits since latest release/beta ($HEAD_SHA); skipping beta release."
+            exit 0
           fi
+
+          GRADLE_VERSION=$(sed -n 's/.*?: "\([0-9]\+\.[0-9]\+\.[0-9]\+\)".*/\1/p' app/build.gradle.kts | head -n 1 || true)
+          STABLE_VER="${LATEST_STABLE_TAG#v}"
+
+          if [ -n "$STABLE_VER" ]; then
+            if [ -n "$GRADLE_VERSION" ] && [ "$GRADLE_VERSION" != "$STABLE_VER" ] && [ "$(printf '%s\n%s\n' "$STABLE_VER" "$GRADLE_VERSION" | sort -V | tail -n 1)" = "$GRADLE_VERSION" ]; then
+              NEXT_BASE="$GRADLE_VERSION"
+            else
+              IFS=. read -r MAJ MIN PAT <<< "$STABLE_VER"
+              NEXT_BASE="${MAJ}.${MIN}.$((PAT + 1))"
+            fi
+          else
+            NEXT_BASE="${GRADLE_VERSION:-0.1.0}"
+          fi
+
+          LAST_SERIES_BETA=$(git tag --list "v${NEXT_BASE}-beta.*" --sort=-v:refname | head -n 1 || true)
+          if [ -n "$LAST_SERIES_BETA" ]; then
+            LAST_NUM="${LAST_SERIES_BETA##*.}"
+            BETA_NUM=$((LAST_NUM + 1))
+            CHANGELOG_BASE="$LAST_SERIES_BETA"
+          else
+            BETA_NUM=1
+            CHANGELOG_BASE="${LATEST_STABLE_TAG:-$LAST_BETA_TAG}"
+          fi
+
+          VERSION_NAME="${NEXT_BASE}-beta.${BETA_NUM}"
+          TAG_NAME="v${VERSION_NAME}"
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "last_tag=$CHANGELOG_BASE" >> "$GITHUB_OUTPUT"
+          echo "version_code=$MINUTE_TS" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         if: steps.check.outputs.should_release == 'true'
@@ -57,7 +94,7 @@ jobs:
         if: steps.check.outputs.should_release == 'true'
         run: gradle testDebugUnitTest --no-daemon
 
-      - name: Build APK
+      - name: Build Beta APK
         if: steps.check.outputs.should_release == 'true'
         id: build
         env:
@@ -65,17 +102,20 @@ jobs:
           TASAS_KEYSTORE_PASSWORD: ${{ secrets.TASAS_KEYSTORE_PASSWORD }}
           TASAS_KEY_ALIAS: ${{ secrets.TASAS_KEY_ALIAS }}
           TASAS_KEY_PASSWORD: ${{ secrets.TASAS_KEY_PASSWORD }}
+          TASAS_VERSION_CODE: ${{ steps.check.outputs.version_code }}
+          TASAS_VERSION_NAME: ${{ steps.check.outputs.version_name }}
         run: |
-          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
-            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
-            export TASAS_KEYSTORE_PATH=/tmp/release.keystore
-            gradle assembleRelease --no-daemon
-            APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          else
-            gradle assembleDebug --no-daemon
-            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$TASAS_KEYSTORE_PASSWORD" ] || [ -z "$TASAS_KEY_ALIAS" ] || [ -z "$TASAS_KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets (SIGNING_KEYSTORE_BASE64, TASAS_KEYSTORE_PASSWORD, TASAS_KEY_ALIAS, TASAS_KEY_PASSWORD) are required so F-Droid beta updates share a consistent signature."
+            exit 1
           fi
-          APK_OUT="TaSaS-${{ steps.check.outputs.tag_name }}.apk"
+          trap 'rm -f /tmp/release.keystore' EXIT
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+          export TASAS_KEYSTORE_PATH=/tmp/release.keystore
+          gradle assembleBeta --no-daemon
+
+          APK_SRC="app/build/outputs/apk/beta/app-beta.apk"
+          APK_OUT="TaSaS-${TASAS_VERSION_NAME}.apk"
           cp "$APK_SRC" "$APK_OUT"
           echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
 
@@ -85,13 +125,18 @@ jobs:
         run: |
           LAST_TAG="${{ steps.check.outputs.last_tag }}"
           if [ -n "$LAST_TAG" ]; then
-            RANGE="${LAST_TAG}..HEAD"
+            CHANGES=$(git log "${LAST_TAG}..HEAD" --pretty=format:"- %s (%h)")
           else
-            RANGE="-n 10"
+            CHANGES=$(git log -n 10 --pretty=format:"- %s (%h)")
+          fi
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- Manual rebuild of $(git rev-parse --short HEAD)"
           fi
           {
+            echo "## TaSaS ${{ steps.check.outputs.tag_name }}"
+            echo ""
             echo "## Changes"
-            git log $RANGE --pretty=format:"- %s (%h)"
+            echo "$CHANGES"
           } > /tmp/beta_notes.md
 
       - name: Publish Beta Pre-release
@@ -104,3 +149,14 @@ jobs:
             --prerelease \
             --title "TaSaS ${{ steps.check.outputs.tag_name }}" \
             --notes-file /tmp/beta_notes.md
+
+      - name: Notify F-Droid Repo
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::FDROID_DISPATCH_TOKEN is not set; skipping automatic F-Droid repo trigger."
+            exit 0
+          fi
+          gh workflow run deploy.yml --repo Blind-Guess-Senior/fdroid
