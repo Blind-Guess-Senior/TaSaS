@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -79,12 +80,15 @@ fun VideoFramePickerDialog(
     var positionMs by remember(filePath, initialTimestampMs) {
         mutableLongStateOf(initialTimestampMs ?: 0L)
     }
+    var isPreparing by remember(filePath) { mutableStateOf(false) }
     var isPrepared by remember(filePath) { mutableStateOf(false) }
     var isPlaying by remember(filePath) { mutableStateOf(false) }
     var hasRenderedFrame by remember(filePath) { mutableStateOf(false) }
     var playerFailed by remember(filePath) { mutableStateOf(false) }
     var fallbackBitmap by remember(filePath) { mutableStateOf<Bitmap?>(null) }
     var fallbackDone by remember(filePath) { mutableStateOf(false) }
+    var fallbackInitialized by remember(filePath) { mutableStateOf(false) }
+    var isDraggingSlider by remember(filePath) { mutableStateOf(false) }
     var videoWidth by remember(filePath) { mutableIntStateOf(0) }
     var videoHeight by remember(filePath) { mutableIntStateOf(0) }
 
@@ -95,6 +99,7 @@ fun VideoFramePickerDialog(
     val disposedRef = remember(filePath) { mutableStateOf(false) }
 
     fun releasePlayerAndSurface() {
+        isPreparing = false
         runCatching {
             mediaPlayerRef.value?.let { mp ->
                 if (mp.isPlaying) mp.stop()
@@ -132,6 +137,7 @@ fun VideoFramePickerDialog(
      * [applyAspectFitTransform] so cached thumbnails don't have black borders baked in.
      */
     fun captureCroppedFrame(): Bitmap? {
+        if (playerFailed || !hasRenderedFrame) return fallbackBitmap
         val tv = textureViewRef.value ?: return fallbackBitmap
         val raw = tv.bitmap ?: return fallbackBitmap
         val vw = videoWidth
@@ -186,13 +192,49 @@ fun VideoFramePickerDialog(
         }
     }
 
-    // Fallback to VideoFrameLoader only when MediaPlayer fails
-    LaunchedEffect(playerFailed, filePath, positionMs) {
-        if (!playerFailed) return@LaunchedEffect
-        if (durationMs == 0L) {
-            durationMs = VideoFrameLoader.getDurationMs(filePath)
+    // Stage 1 watchdog: allow generous prepareAsync time for multi-GB MP4s (e.g. moov at EOF)
+    LaunchedEffect(filePath, isPreparing, isPrepared, playerFailed) {
+        if (isPreparing && !isPrepared && !playerFailed) {
+            delay(5_000L)
+            if (!isPrepared && !playerFailed) {
+                isPlaying = false
+                releasePlayerAndSurface()
+                playerFailed = true
+            }
         }
-        delay(80)
+    }
+
+    // Stage 2 watchdog: after onPrepared, guard against audio-only / stalled first-frame render
+    LaunchedEffect(filePath, isPrepared, playerFailed, hasRenderedFrame) {
+        if (isPrepared && !playerFailed && !hasRenderedFrame) {
+            delay(1_500L)
+            if (!playerFailed && !hasRenderedFrame) {
+                isPlaying = false
+                releasePlayerAndSurface()
+                playerFailed = true
+            }
+        }
+    }
+
+    // One-shot initialization when entering VideoFrameLoader fallback mode
+    LaunchedEffect(playerFailed, filePath) {
+        if (!playerFailed) return@LaunchedEffect
+        if (durationMs <= 0L) {
+            val dur = VideoFrameLoader.getDurationMs(filePath)
+            durationMs = dur
+            if (initialTimestampMs == null && positionMs == 0L && dur > 0L) {
+                positionMs = if (dur >= 2_000L) 1_000L else dur / 4L
+            }
+        }
+        fallbackInitialized = true
+    }
+
+    // Fallback to VideoFrameLoader (including software MediaCodec) when MediaPlayer fails
+    LaunchedEffect(playerFailed, fallbackInitialized, filePath, positionMs, isDraggingSlider) {
+        if (!playerFailed || !fallbackInitialized) return@LaunchedEffect
+        if (fallbackBitmap != null) {
+            delay(if (isDraggingSlider) 60L else 40L)
+        }
         fallbackDone = false
         val bmp = VideoFrameLoader.loadFrame(
             filePath = filePath,
@@ -200,7 +242,8 @@ fun VideoFramePickerDialog(
             maxWidth = 640,
             maxHeight = 360,
             lastModified = lastModified,
-            useCache = false
+            useCache = false,
+            fastSync = isDraggingSlider
         )
         if (bmp != null) fallbackBitmap = bmp
         fallbackDone = true
@@ -239,12 +282,17 @@ fun VideoFramePickerDialog(
                                             height: Int
                                         ) {
                                             scope.launch {
-                                                val preparedPlayer = withContext(Dispatchers.IO) {
-                                                    val file = File(filePath)
-                                                    if (!file.exists() || !file.isFile) return@withContext null
-                                                    runCatching {
-                                                        val mp = MediaPlayer()
-                                                        try {
+                                                val mp = runCatching { MediaPlayer() }.getOrNull()
+                                                val preparedPlayer = if (mp == null) {
+                                                    null
+                                                } else {
+                                                    withContext(Dispatchers.IO) {
+                                                        val file = File(filePath)
+                                                        if (!file.exists() || !file.isFile) {
+                                                            runCatching { mp.release() }
+                                                            return@withContext null
+                                                        }
+                                                        runCatching {
                                                             mp.setVolume(0f, 0f)
                                                             mp.isLooping = false
                                                             ParcelFileDescriptor.open(
@@ -254,11 +302,10 @@ fun VideoFramePickerDialog(
                                                                 mp.setDataSource(pfd.fileDescriptor)
                                                             }
                                                             mp
-                                                        } catch (e: Throwable) {
+                                                        }.onFailure {
                                                             runCatching { mp.release() }
-                                                            throw e
-                                                        }
-                                                    }.getOrNull()
+                                                        }.getOrNull()
+                                                    }
                                                 }
                                                 if (disposedRef.value || !tv.isAvailable) {
                                                     runCatching { preparedPlayer?.release() }
@@ -280,6 +327,13 @@ fun VideoFramePickerDialog(
                                                         tv.post { applyAspectFitTransform(tv, vw, vh) }
                                                     }
                                                     preparedPlayer.setOnPreparedListener { prepared ->
+                                                        isPreparing = false
+                                                        if (prepared.videoWidth <= 0 || prepared.videoHeight <= 0) {
+                                                            isPlaying = false
+                                                            releasePlayerAndSurface()
+                                                            playerFailed = true
+                                                            return@setOnPreparedListener
+                                                        }
                                                         val dur = prepared.duration.toLong().coerceAtLeast(0L)
                                                         durationMs = dur
                                                         isPrepared = true
@@ -297,13 +351,26 @@ fun VideoFramePickerDialog(
                                                     preparedPlayer.setOnCompletionListener {
                                                         isPlaying = false
                                                     }
+                                                    preparedPlayer.setOnInfoListener { _, what, _ ->
+                                                        if (what == MediaPlayer.MEDIA_INFO_VIDEO_NOT_PLAYING) {
+                                                            isPlaying = false
+                                                            releasePlayerAndSurface()
+                                                            playerFailed = true
+                                                            true
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
                                                     preparedPlayer.setOnErrorListener { _, _, _ ->
+                                                        isPlaying = false
                                                         releasePlayerAndSurface()
                                                         playerFailed = true
                                                         true
                                                     }
+                                                    isPreparing = true
                                                     preparedPlayer.prepareAsync()
                                                 }.onFailure {
+                                                    isPlaying = false
                                                     releasePlayerAndSurface()
                                                     playerFailed = true
                                                 }
@@ -357,6 +424,15 @@ fun VideoFramePickerDialog(
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
+                            if (!fallbackDone) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            }
                         } else if (!fallbackDone) {
                             CircularProgressIndicator()
                         } else {
@@ -414,13 +490,17 @@ fun VideoFramePickerDialog(
                 }
 
                 Slider(
-                    value = positionMs.toFloat(),
+                    value = positionMs.toFloat().coerceIn(0f, durationMs.coerceAtLeast(1L).toFloat()),
                     onValueChange = {
+                        isDraggingSlider = true
                         if (isPlaying) {
                             runCatching { mediaPlayerRef.value?.pause() }
                             isPlaying = false
                         }
                         seekPlayerTo(it.toLong())
+                    },
+                    onValueChangeFinished = {
+                        isDraggingSlider = false
                     },
                     valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
                     modifier = Modifier.fillMaxWidth()
@@ -430,16 +510,28 @@ fun VideoFramePickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    OutlinedButton(onClick = { seekPlayerTo(positionMs - 5_000L) }) {
+                    OutlinedButton(onClick = {
+                        isDraggingSlider = false
+                        seekPlayerTo(positionMs - 5_000L)
+                    }) {
                         Text("-5s")
                     }
-                    OutlinedButton(onClick = { seekPlayerTo(positionMs - 1_000L) }) {
+                    OutlinedButton(onClick = {
+                        isDraggingSlider = false
+                        seekPlayerTo(positionMs - 1_000L)
+                    }) {
                         Text("-1s")
                     }
-                    OutlinedButton(onClick = { seekPlayerTo(positionMs + 1_000L) }) {
+                    OutlinedButton(onClick = {
+                        isDraggingSlider = false
+                        seekPlayerTo(positionMs + 1_000L)
+                    }) {
                         Text("+1s")
                     }
-                    OutlinedButton(onClick = { seekPlayerTo(positionMs + 5_000L) }) {
+                    OutlinedButton(onClick = {
+                        isDraggingSlider = false
+                        seekPlayerTo(positionMs + 5_000L)
+                    }) {
                         Text("+5s")
                     }
                 }

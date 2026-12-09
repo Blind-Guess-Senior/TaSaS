@@ -61,7 +61,7 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 ### Shared UI Components, Theme & Utils
 - `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`), `FileTagSheets.kt` (`SingleFileTagSheet`, `BatchTagSheet`), `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PdfPagePickerDialog.kt`, `HsvColorPicker.kt`.
 - `ui/theme/` — `Theme.kt`, `TagColorResolver.kt` (Compose `Color`/`ColorScheme` resolution for the 5 built-in wallpaper slots + custom colors).
-- `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `VideoFrameLoader.kt`, `FileActions.kt`, `LocalizedMessageException.kt`.
+- `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `VideoFrameLoader.kt`, `SoftwareVideoFrameDecoder.kt` (direct `MediaExtractor` + `MediaCodec` software fallback with 8-bit/P010 downsampled YUV→ARGB and luma checks), `FileActions.kt`, `LocalizedMessageException.kt`.
 
 ---
 
@@ -88,4 +88,4 @@ Run full unit tests and debug APK assembly:
 nix develop --command gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`).
+Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`, `VideoFrameDecodeTest`).

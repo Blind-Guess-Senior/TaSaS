@@ -47,7 +47,7 @@ internal class ThumbnailDecodeCache(maxSizeKiB: Int) {
         failures.clear()
     }
 
-    suspend fun getOrDecode(key: String, useCache: Boolean = true, decode: () -> Bitmap?): Bitmap? {
+    suspend fun getOrDecode(key: String, useCache: Boolean = true, decode: suspend () -> Bitmap?): Bitmap? {
         val deferred = inFlightMutex.withLock {
             val currentGeneration = synchronized(cacheLock) {
                 if (useCache) {

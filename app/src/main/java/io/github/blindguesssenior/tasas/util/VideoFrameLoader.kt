@@ -10,8 +10,9 @@ import java.io.File
 
 /**
  * Video frame & duration loader backed by ParcelFileDescriptor + MediaMetadataRetriever
- * with explicit ARGB_8888 BitmapParams (avoids RGB_565 codec rejections on HDR/10-bit videos)
- * and a multi-tier fallback.
+ * with explicit ARGB_8888 BitmapParams, near-black intro avoidance for default thumbnails,
+ * and a direct MediaExtractor + MediaCodec software fallback when MediaCodecList XML limits
+ * or hardware decoder glitches reject a stream (e.g., 4K HEVC on mid-range SoCs).
  */
 object VideoFrameLoader {
     private val cache = ThumbnailDecodeCache(maxSizeKiB = 32 * 1024)
@@ -43,7 +44,7 @@ object VideoFrameLoader {
     suspend fun getDurationMs(filePath: String): Long = withContext(Dispatchers.IO) {
         val file = File(filePath)
         if (!file.exists() || !file.isFile) return@withContext 0L
-        runCatching {
+        val retrieverDuration = runCatching {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 val retriever = MediaMetadataRetriever()
                 try {
@@ -55,6 +56,11 @@ object VideoFrameLoader {
                 }
             }
         }.getOrDefault(0L)
+        if (retrieverDuration > 0L) {
+            retrieverDuration
+        } else {
+            SoftwareVideoFrameDecoder.extractDurationMs(file)
+        }
     }
 
     suspend fun loadFrame(
@@ -63,68 +69,210 @@ object VideoFrameLoader {
         maxWidth: Int = 360,
         maxHeight: Int = 360,
         lastModified: Long = 0L,
-        useCache: Boolean = true
+        useCache: Boolean = true,
+        fastSync: Boolean = false
     ): Bitmap? = withContext(Dispatchers.IO) {
         val file = File(filePath)
+        if (!useCache) {
+            return@withContext decodeVideoFrame(file, timestampMs, maxWidth, maxHeight, fastSync)
+        }
         val key = cacheKey(file, timestampMs, maxWidth, maxHeight, lastModified)
-        cache.getOrDecode(key, useCache) {
-            if (!file.isFile) return@getOrDecode null
-            val rawBitmap = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+        cache.getOrDecode(key, useCache = true) {
+            decodeVideoFrame(file, timestampMs, maxWidth, maxHeight, fastSync)
+        }
+    }
+
+    private suspend fun decodeVideoFrame(
+        file: File,
+        timestampMs: Long?,
+        maxWidth: Int,
+        maxHeight: Int,
+        fastSync: Boolean
+    ): Bitmap? {
+        if (!file.isFile) return null
+        return if (timestampMs == null) {
+            decodeDefaultThumbnail(file, maxWidth, maxHeight)
+        } else {
+            decodeExplicitFrame(file, timestampMs.coerceAtLeast(0L), maxWidth, maxHeight, fastSync)
+        }
+    }
+
+    private suspend fun decodeDefaultThumbnail(
+        file: File,
+        maxWidth: Int,
+        maxHeight: Int
+    ): Bitmap? {
+        var candidates: List<Long> = emptyList()
+        var firstNonNull: Bitmap? = null
+
+        val mmrResult: Bitmap? = runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
-                    val targetMs = if (timestampMs != null) {
-                        timestampMs.coerceAtLeast(0L)
-                    } else {
-                        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                            ?.toLongOrNull() ?: 0L
-                        when {
-                            duration >= 2_000L -> 1_000L
-                            duration > 0L -> duration / 4L
-                            else -> 0L
+                    retriever.embeddedPicture?.let { bytes ->
+                        val cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (cover != null && !isNearBlackBitmap(cover)) {
+                            return@use cover
                         }
+                        cover?.recycle()
                     }
-                    val timeUs = targetMs * 1000L
+
+                    val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                    candidates = defaultRepresentativeTimestampsMs(durationMs)
                     val argbParams = MediaMetadataRetriever.BitmapParams().apply {
                         preferredConfig = Bitmap.Config.ARGB_8888
                     }
 
-                    // Tier 1: exact scaled frame with ARGB_8888
-                    retriever.getScaledFrameAtTime(
-                        timeUs,
-                        MediaMetadataRetriever.OPTION_CLOSEST,
-                        maxWidth,
-                        maxHeight,
-                        argbParams
-                    )
-                        // Tier 2: exact unscaled frame with ARGB_8888
-                        ?: retriever.getFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST,
-                            argbParams
-                        )
-                        // Tier 3: nearest sync scaled frame with ARGB_8888
-                        ?: retriever.getScaledFrameAtTime(
+                    for (index in candidates.indices) {
+                        val timeUs = candidates[index] * 1000L
+                        val bmp = retriever.getScaledFrameAtTime(
                             timeUs,
                             MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                             maxWidth,
                             maxHeight,
                             argbParams
-                        )
-                        // Tier 4: nearest sync unscaled frame
-                        ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                        // Tier 5: default representative frame
-                        ?: retriever.getFrameAtTime(-1L)
-                        // Tier 6: embedded video cover art if present
-                        ?: retriever.embeddedPicture?.let { bytes ->
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ) ?: retriever.getFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            argbParams
+                        ) ?: if (index == 0) retriever.getFrameAtTime(-1L) else null
+
+                        if (bmp == null) break
+                        if (firstNonNull == null) {
+                            firstNonNull = bmp
                         }
+                        if (!isNearBlackBitmap(bmp)) {
+                            if (firstNonNull !== bmp) firstNonNull?.recycle()
+                            firstNonNull = null
+                            return@use bmp
+                        }
+                        if (firstNonNull !== bmp) bmp.recycle()
+                    }
+                    null
                 } finally {
                     retriever.release()
                 }
-            } ?: return@getOrDecode null
-            ensureSoftwareBitmap(rawBitmap, maxWidth, maxHeight, recycleOriginal = true)
+            }
+        }.getOrNull()
+
+        if (mmrResult != null) {
+            firstNonNull?.recycle()
+            return ensureSoftwareBitmap(mmrResult, maxWidth, maxHeight, recycleOriginal = true)
         }
+
+        val darkFallback = firstNonNull
+        if (darkFallback != null) {
+            if (isPureBlackBitmap(darkFallback)) {
+                val rescued = SoftwareVideoFrameDecoder.decodeFrame(
+                    file = file,
+                    candidateTimestampsMs = candidates,
+                    maxWidth = maxWidth,
+                    maxHeight = maxHeight,
+                    fastSync = true,
+                    rejectNearBlack = true
+                )
+                if (rescued != null && !isPureBlackBitmap(rescued)) {
+                    darkFallback.recycle()
+                    return ensureSoftwareBitmap(rescued, maxWidth, maxHeight, recycleOriginal = true)
+                }
+                rescued?.recycle()
+            }
+            return ensureSoftwareBitmap(darkFallback, maxWidth, maxHeight, recycleOriginal = true)
+        }
+
+        val swBitmap = SoftwareVideoFrameDecoder.decodeFrame(
+            file = file,
+            candidateTimestampsMs = candidates,
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            fastSync = true,
+            rejectNearBlack = true
+        ) ?: return null
+        return ensureSoftwareBitmap(swBitmap, maxWidth, maxHeight, recycleOriginal = true)
+    }
+
+    private suspend fun decodeExplicitFrame(
+        file: File,
+        targetMs: Long,
+        maxWidth: Int,
+        maxHeight: Int,
+        fastSync: Boolean
+    ): Bitmap? {
+        val timeUs = targetMs * 1000L
+        val mmrBitmap = runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(pfd.fileDescriptor)
+                    val argbParams = MediaMetadataRetriever.BitmapParams().apply {
+                        preferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    if (fastSync) {
+                        retriever.getScaledFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            maxWidth,
+                            maxHeight,
+                            argbParams
+                        ) ?: retriever.getFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            argbParams
+                        )
+                    } else {
+                        retriever.getScaledFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST,
+                            maxWidth,
+                            maxHeight,
+                            argbParams
+                        ) ?: retriever.getScaledFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            maxWidth,
+                            maxHeight,
+                            argbParams
+                        ) ?: retriever.getFrameAtTime(
+                            timeUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                        )
+                    }
+                } finally {
+                    retriever.release()
+                }
+            }
+        }.getOrNull()
+
+        if (mmrBitmap != null) {
+            if (isPureBlackBitmap(mmrBitmap)) {
+                val rescued = SoftwareVideoFrameDecoder.decodeFrame(
+                    file = file,
+                    candidateTimestampsMs = listOf(targetMs),
+                    maxWidth = maxWidth,
+                    maxHeight = maxHeight,
+                    fastSync = fastSync,
+                    rejectNearBlack = false
+                )
+                if (rescued != null && !isPureBlackBitmap(rescued)) {
+                    mmrBitmap.recycle()
+                    return ensureSoftwareBitmap(rescued, maxWidth, maxHeight, recycleOriginal = true)
+                }
+                rescued?.recycle()
+            }
+            return ensureSoftwareBitmap(mmrBitmap, maxWidth, maxHeight, recycleOriginal = true)
+        }
+
+        val swBitmap = SoftwareVideoFrameDecoder.decodeFrame(
+            file = file,
+            candidateTimestampsMs = listOf(targetMs),
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            fastSync = fastSync,
+            rejectNearBlack = false
+        ) ?: return null
+        return ensureSoftwareBitmap(swBitmap, maxWidth, maxHeight, recycleOriginal = true)
     }
 
     private fun ensureSoftwareBitmap(
