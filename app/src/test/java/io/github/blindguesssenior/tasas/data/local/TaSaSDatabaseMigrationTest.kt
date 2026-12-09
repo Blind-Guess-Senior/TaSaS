@@ -72,7 +72,11 @@ class TaSaSDatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
-            .addMigrations(TaSaSDatabase.MIGRATION_1_2, TaSaSDatabase.MIGRATION_2_3)
+            .addMigrations(
+                TaSaSDatabase.MIGRATION_1_2,
+                TaSaSDatabase.MIGRATION_2_3,
+                TaSaSDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -139,13 +143,84 @@ class TaSaSDatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
-            .addMigrations(TaSaSDatabase.MIGRATION_1_2, TaSaSDatabase.MIGRATION_2_3)
+            .addMigrations(
+                TaSaSDatabase.MIGRATION_1_2,
+                TaSaSDatabase.MIGRATION_2_3,
+                TaSaSDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 
         try {
             val tags = migrated.tagDao().observeWorkspaceTagsWithCount(1L).first()
             assertEquals(listOf("Docs"), tags.map { it.name })
+        } finally {
+            migrated.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migrate3To4AddsPageIndexAndExcludedPathsTable() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_3_to_4_test.db"
+        context.deleteDatabase(dbName)
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+
+        val raw = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `workspaces` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `sort_order` INTEGER NOT NULL)")
+            raw.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_workspaces_name` ON `workspaces` (`name`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `managed_files` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `file_path` TEXT NOT NULL, `display_name` TEXT NOT NULL, `mime_type` TEXT NOT NULL, `size_bytes` INTEGER NOT NULL, `partial_hash` TEXT NOT NULL, `last_modified` INTEGER NOT NULL, `added_at` INTEGER NOT NULL)")
+            raw.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_managed_files_file_path` ON `managed_files` (`file_path`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_managed_files_size_bytes_partial_hash` ON `managed_files` (`size_bytes`, `partial_hash`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `workspace_files` (`workspace_id` INTEGER NOT NULL, `file_id` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, PRIMARY KEY(`workspace_id`, `file_id`), FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`file_id`) REFERENCES `managed_files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_files_workspace_id` ON `workspace_files` (`workspace_id`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_files_file_id` ON `workspace_files` (`file_id`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `color_groups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `workspace_id` INTEGER NOT NULL, `name` TEXT NOT NULL COLLATE NOCASE, `color_argb` INTEGER NOT NULL DEFAULT 0, `dynamic_slot` INTEGER NOT NULL DEFAULT -1, `is_builtin` INTEGER NOT NULL DEFAULT 0, `sort_order` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_color_groups_workspace_id` ON `color_groups` (`workspace_id`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `tags` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `workspace_id` INTEGER NOT NULL, `name` TEXT NOT NULL COLLATE NOCASE, `color_argb` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL DEFAULT 0, `color_group_id` INTEGER DEFAULT NULL, FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`color_group_id`) REFERENCES `color_groups`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL)")
+            raw.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_workspace_id_name` ON `tags` (`workspace_id`, `name`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_workspace_id` ON `tags` (`workspace_id`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_color_group_id` ON `tags` (`color_group_id`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `workspace_file_tags` (`workspace_id` INTEGER NOT NULL, `file_id` INTEGER NOT NULL, `tag_id` INTEGER NOT NULL, `tagged_at` INTEGER NOT NULL, `sort_order` INTEGER NOT NULL DEFAULT 0, `timestamp_ms` INTEGER DEFAULT NULL, PRIMARY KEY(`workspace_id`, `file_id`, `tag_id`), FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`file_id`) REFERENCES `managed_files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_workspace_id_file_id` ON `workspace_file_tags` (`workspace_id`, `file_id`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_workspace_id_tag_id` ON `workspace_file_tags` (`workspace_id`, `tag_id`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_tag_id` ON `workspace_file_tags` (`tag_id`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_workspace_file_tags_file_id` ON `workspace_file_tags` (`file_id`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `watched_folders` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `workspace_id` INTEGER NOT NULL, `folder_path` TEXT NOT NULL, `recursive` INTEGER NOT NULL DEFAULT 1, `enabled` INTEGER NOT NULL DEFAULT 1, `last_synced_at` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            raw.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_watched_folders_workspace_id_folder_path` ON `watched_folders` (`workspace_id`, `folder_path`)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_watched_folders_workspace_id` ON `watched_folders` (`workspace_id`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `auto_tag_rules` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `workspace_id` INTEGER NOT NULL, `name` TEXT NOT NULL, `is_script` INTEGER NOT NULL DEFAULT 0, `match_field` TEXT NOT NULL DEFAULT 'EXT', `match_pattern` TEXT NOT NULL DEFAULT '', `tag_names` TEXT NOT NULL DEFAULT '', `script_body` TEXT NOT NULL DEFAULT '', `enabled` INTEGER NOT NULL DEFAULT 1, `sort_order` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_tag_rules_workspace_id` ON `auto_tag_rules` (`workspace_id`)")
+
+            raw.execSQL("INSERT INTO workspaces VALUES (1, 'Docs', 1000, 0)")
+            raw.execSQL("INSERT INTO managed_files VALUES (10, '/tmp/book.pdf', 'book.pdf', 'application/pdf', 2048, 'hash', 1000, 1000)")
+            raw.execSQL("INSERT INTO workspace_files VALUES (1, 10, 1000)")
+            raw.execSQL("INSERT INTO tags VALUES (100, 1, 'Chapter1', 0, 1000, 1000, NULL)")
+            raw.execSQL("INSERT INTO workspace_file_tags VALUES (1, 10, 100, 2000, 0, NULL)")
+            raw.version = 3
+        } finally {
+            raw.close()
+        }
+
+        val migrated = Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
+            .addMigrations(
+                TaSaSDatabase.MIGRATION_1_2,
+                TaSaSDatabase.MIGRATION_2_3,
+                TaSaSDatabase.MIGRATION_3_4
+            )
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val rows = migrated.fileDao().observeWorkspaceFileTags(1L).first()
+            assertEquals(1, rows.size)
+            assertEquals(null, rows.single().pageIndex)
+            migrated.fileDao().updateFileTagPageIndex(1L, 10L, 100L, 4)
+            assertEquals(4, migrated.fileDao().observeWorkspaceFileTags(1L).first().single().pageIndex)
+            assertTrue(migrated.fileDao().getExcludedPathsInWorkspace(1L).isEmpty())
         } finally {
             migrated.close()
             context.deleteDatabase(dbName)

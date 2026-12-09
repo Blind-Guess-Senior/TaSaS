@@ -351,7 +351,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun setFileTags(action: LibraryAction.SetFileTags) = launchGuarded {
         withActiveWorkspace { id ->
-            repo.setFileTagsInWorkspace(id, action.fileId, action.orderedTagIds, action.timestampsOverride)
+            repo.setFileTagsInWorkspace(
+                id,
+                action.fileId,
+                action.orderedTagIds,
+                action.timestampsOverride,
+                action.pageIndicesOverride
+            )
             pruneSelectionAfterTagEdit(id)
         }
     }
@@ -379,12 +385,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun addWatchedFolder(dir: File) = launchGuarded(busy = true) {
         withActiveWorkspace { id ->
-            syncMutex.withLock {
-                repo.addWatchedFolder(id, dir).getOrThrow()
-                val count = repo.syncWatchedFoldersForWorkspace(id)
-                if (count > 0) showMessage(R.string.msg_watched_folder_added_imported, count)
-                else showMessage(R.string.msg_watched_folder_added)
-            }
+            repo.addWatchedFolder(id, dir).getOrThrow()
+            showMessage(R.string.msg_watched_folder_added)
         }
     }
 

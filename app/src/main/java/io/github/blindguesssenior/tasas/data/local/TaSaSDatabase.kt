@@ -17,6 +17,7 @@ import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceExcludedPathEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
 
@@ -25,6 +26,7 @@ import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
         WorkspaceEntity::class,
         ManagedFileEntity::class,
         WorkspaceFileEntity::class,
+        WorkspaceExcludedPathEntity::class,
         TagEntity::class,
         WorkspaceFileTagEntity::class,
         ColorGroupEntity::class,
@@ -43,7 +45,7 @@ abstract class TaSaSDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "tasas.db"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -193,13 +195,35 @@ abstract class TaSaSDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `workspace_file_tags` ADD COLUMN `page_index` INTEGER DEFAULT NULL"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `workspace_excluded_paths` (
+                        `workspace_id` INTEGER NOT NULL,
+                        `file_path` TEXT NOT NULL,
+                        `excluded_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`workspace_id`, `file_path`),
+                        FOREIGN KEY(`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_workspace_excluded_paths_workspace_id` ON `workspace_excluded_paths` (`workspace_id`)"
+                )
+            }
+        }
+
         fun create(context: Context): TaSaSDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 TaSaSDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }

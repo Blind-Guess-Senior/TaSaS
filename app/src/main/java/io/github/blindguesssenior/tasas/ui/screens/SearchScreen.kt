@@ -70,6 +70,7 @@ import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
 import io.github.blindguesssenior.tasas.ui.components.MatchModeBar
 import io.github.blindguesssenior.tasas.ui.components.TagFilterChip
 import io.github.blindguesssenior.tasas.ui.components.TagPillsRow
+import io.github.blindguesssenior.tasas.ui.components.resolveActivePdfPageIndex
 import io.github.blindguesssenior.tasas.ui.components.resolveActiveVideoFrameMs
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.ui.viewmodel.SearchState
@@ -420,6 +421,12 @@ fun SearchScreen(
                                     parsed.tagOnlyTerms.any { tag.name.contains(it, ignoreCase = true) }
                             }
                         }
+                        val activePdfPage = remember(hit.file.tags, selectedTagNames, parsed.tagOnlyTerms) {
+                            resolveActivePdfPageIndex(hit.file.tags) { tag ->
+                                tag.name.lowercase(Locale.ROOT) in selectedTagNames ||
+                                    parsed.tagOnlyTerms.any { tag.name.contains(it, ignoreCase = true) }
+                            }
+                        }
                         ListItem(
                             leadingContent = {
                                 FileThumbnail(
@@ -427,6 +434,7 @@ fun SearchScreen(
                                     mimeType = hit.file.mimeType,
                                     isMissing = hit.file.isMissing,
                                     videoFrameTimestampMs = activeFrameTs,
+                                    pdfPageIndex = activePdfPage,
                                     lastModified = hit.file.lastModified,
                                     modifier = Modifier.size(48.dp)
                                 )

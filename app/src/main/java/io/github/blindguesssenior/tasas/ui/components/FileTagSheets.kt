@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -76,23 +77,30 @@ fun SingleFileTagSheet(
     showColorGroupNames: Boolean,
     onDismiss: () -> Unit,
     onCreateOrAttachTag: (String, Int?, Long?, (Long?) -> Unit) -> Unit,
-    onCommitChanges: (List<Long>, Map<Long, Long?>) -> Unit
+    onCommitChanges: (List<Long>, Map<Long, Long?>, Map<Long, Int?>) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
     val initialIds = remember(file.id) { file.tags.map { it.id } }
     val initialTimestamps = remember(file.id) { file.tags.associate { it.id to it.timestampMs } }
+    val initialPageIndices = remember(file.id) { file.tags.associate { it.id to it.pageIndex } }
 
     var selectedIds by remember(file.id) { mutableStateOf(initialIds) }
     var draftTimestamps by remember(file.id) { mutableStateOf(initialTimestamps) }
+    var draftPageIndices by remember(file.id) { mutableStateOf(initialPageIndices) }
     var newTagName by remember { mutableStateOf("") }
     var activeGroupFilterId by remember(file.id) { mutableStateOf<Long?>(null) }
     var reorderExpanded by remember(file.id) { mutableStateOf(false) }
     var frameSectionExpanded by remember(file.id) { mutableStateOf(false) }
+    var pdfSectionExpanded by remember(file.id) { mutableStateOf(false) }
     var pickingFrameForTag by remember { mutableStateOf<TagItem?>(null) }
+    var pickingPageForTag by remember { mutableStateOf<TagItem?>(null) }
 
     val isVideo = remember(file.mimeType, file.isMissing) {
         MimeUtils.isVideo(file.mimeType) && !file.isMissing
+    }
+    val isPdf = remember(file.mimeType, file.isMissing) {
+        MimeUtils.isPdf(file.mimeType) && !file.isMissing
     }
 
     val tagLookup = remember(workspaceTags, file.tags) {
@@ -109,8 +117,8 @@ fun SingleFileTagSheet(
 
     fun commitAndDismiss() = creations.commit {
         val deduped = selectedIds.distinct()
-        if (deduped != initialIds || draftTimestamps != initialTimestamps) {
-            onCommitChanges(deduped, draftTimestamps)
+        if (deduped != initialIds || draftTimestamps != initialTimestamps || draftPageIndices != initialPageIndices) {
+            onCommitChanges(deduped, draftTimestamps, draftPageIndices)
         }
         onDismiss()
     }
@@ -318,86 +326,37 @@ fun SingleFileTagSheet(
             }
 
             if (isVideo && selectedTagsOrdered.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { frameSectionExpanded = !frameSectionExpanded }
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.video_frame_section_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Icon(
-                        imageVector = if (frameSectionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                AnimatedVisibility(visible = frameSectionExpanded) {
-                    Column {
-                        selectedTagsOrdered.forEach { tag ->
-                            val boundMs = draftTimestamps[tag.id]
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { pickingFrameForTag = tag }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                                    if (resolved != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(resolved)
-                                        )
-                                    }
-                                    Text(
-                                        text = tag.name,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = if (boundMs != null) {
-                                            MimeUtils.formatTimestamp(boundMs)
-                                        } else {
-                                            stringResource(R.string.video_frame_unset)
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (boundMs != null) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.MovieFilter,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                TagAnchorBindingSection(
+                    title = stringResource(R.string.video_frame_section_title),
+                    expanded = frameSectionExpanded,
+                    onToggleExpanded = { frameSectionExpanded = !frameSectionExpanded },
+                    tags = selectedTagsOrdered,
+                    groupsById = groupsById,
+                    wallpaperTagColors = wallpaperTagColors,
+                    icon = Icons.Default.MovieFilter,
+                    labelForTag = { tag ->
+                        draftTimestamps[tag.id]?.let(MimeUtils::formatTimestamp)
+                    },
+                    unsetLabel = stringResource(R.string.video_frame_unset),
+                    onPickTag = { pickingFrameForTag = it }
+                )
+            }
+
+            if (isPdf && selectedTagsOrdered.isNotEmpty()) {
+                TagAnchorBindingSection(
+                    title = stringResource(R.string.pdf_page_section_title),
+                    expanded = pdfSectionExpanded,
+                    onToggleExpanded = { pdfSectionExpanded = !pdfSectionExpanded },
+                    tags = selectedTagsOrdered,
+                    groupsById = groupsById,
+                    wallpaperTagColors = wallpaperTagColors,
+                    icon = Icons.Default.PictureAsPdf,
+                    labelForTag = { tag ->
+                        draftPageIndices[tag.id]?.let { "P.${it + 1}" }
+                    },
+                    unsetLabel = stringResource(R.string.pdf_page_unset),
+                    onPickTag = { pickingPageForTag = it }
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -416,6 +375,112 @@ fun SingleFileTagSheet(
                 pickingFrameForTag = null
             }
         )
+    }
+
+    pickingPageForTag?.let { tag ->
+        PdfPagePickerDialog(
+            filePath = file.filePath,
+            tagName = tag.name,
+            initialPageIndex = draftPageIndices[tag.id],
+            lastModified = file.lastModified,
+            onDismiss = { pickingPageForTag = null },
+            onConfirm = { pageIdx ->
+                draftPageIndices = draftPageIndices + (tag.id to pageIdx)
+                pickingPageForTag = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun TagAnchorBindingSection(
+    title: String,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    tags: List<TagItem>,
+    groupsById: Map<Long, ColorGroupItem>,
+    wallpaperTagColors: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    labelForTag: (TagItem) -> String?,
+    unsetLabel: String,
+    onPickTag: (TagItem) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Spacer(Modifier.height(12.dp))
+    HorizontalDivider()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggleExpanded)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    AnimatedVisibility(visible = expanded) {
+        Column {
+            tags.forEach { tag ->
+                val boundLabel = labelForTag(tag)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPickTag(tag) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                        if (resolved != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(resolved)
+                            )
+                        }
+                        Text(
+                            text = tag.name,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = boundLabel ?: unsetLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (boundLabel != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

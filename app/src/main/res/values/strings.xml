@@ -107,6 +107,13 @@
     <string name="video_frame_clear">Clear frame</string>
     <string name="video_frame_unset">No frame</string>
     <string name="video_frame_unsupported">Cannot preview this video codec</string>
+    <string name="pdf_page_section_title">PDF page tags</string>
+    <string name="pdf_page_picker_title">Bind page · %1$s</string>
+    <string name="pdf_page_label">Page %1$d</string>
+    <string name="pdf_page_bind">Bind page</string>
+    <string name="pdf_page_clear">Clear page</string>
+    <string name="pdf_page_unset">No page</string>
+    <string name="pdf_page_unsupported">Cannot render this PDF file</string>
 
     <!-- File Picker -->
     <string name="picker_title_import">Import</string>
@@ -197,7 +204,7 @@
     <string name="msg_relinked">Relinked to %1$s</string>
     <string name="msg_recovered_count">Recovered %1$d missing files</string>
     <string name="msg_recovered_none">No matching missing files found</string>
-    <string name="msg_backup_exported">Backup exported</string>
+    <string name="msg_backup_exported">Backup exported and verified</string>
     <string name="msg_backup_restored">Backup restored</string>
     <string name="msg_watched_folder_added">Folder added</string>
     <string name="msg_watched_folder_added_imported">Folder added, imported %1$d files</string>
@@ -212,6 +219,7 @@
 
     <!-- Errors -->
     <string name="err_backup_export_open_failed">Could not open destination for backup export</string>
+    <string name="err_backup_export_verify_failed">Exported backup failed verification</string>
     <string name="err_backup_read_failed">Could not read backup file</string>
     <string name="err_backup_invalid_file">Invalid SQLite backup file</string>
     <string name="err_backup_invalid_header">File is not a valid SQLite 3 database</string>

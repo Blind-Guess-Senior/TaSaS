@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceExcludedPathEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
 import kotlinx.coroutines.flow.Flow
@@ -42,7 +43,9 @@ data class FileTagRow(
     @ColumnInfo(name = "color_group_id")
     val colorGroupId: Long?,
     @ColumnInfo(name = "timestamp_ms")
-    val timestampMs: Long?
+    val timestampMs: Long?,
+    @ColumnInfo(name = "page_index")
+    val pageIndex: Int?
 )
 
 data class GlobalFileRow(
@@ -91,7 +94,7 @@ interface FileDao {
     @Query(
         """
         SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name,
-               t.color_argb, t.color_group_id, wft.timestamp_ms
+               t.color_argb, t.color_group_id, wft.timestamp_ms, wft.page_index
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         WHERE wft.workspace_id = :workspaceId
@@ -115,7 +118,7 @@ interface FileDao {
     @Query(
         """
         SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name,
-               t.color_argb, t.color_group_id, wft.timestamp_ms
+               t.color_argb, t.color_group_id, wft.timestamp_ms, wft.page_index
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         ORDER BY wft.sort_order ASC, wft.tagged_at ASC, t.name COLLATE NOCASE ASC
@@ -147,6 +150,20 @@ interface FileDao {
         fileId: Long,
         tagId: Long,
         timestampMs: Long?
+    )
+
+    @Query(
+        """
+        UPDATE workspace_file_tags
+        SET page_index = :pageIndex
+        WHERE workspace_id = :workspaceId AND file_id = :fileId AND tag_id = :tagId
+        """
+    )
+    suspend fun updateFileTagPageIndex(
+        workspaceId: Long,
+        fileId: Long,
+        tagId: Long,
+        pageIndex: Int?
     )
 
     @Query(
@@ -259,4 +276,24 @@ interface FileDao {
         """
     )
     suspend fun deleteOrphanFiles()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExcludedPath(excludedPath: WorkspaceExcludedPathEntity)
+
+    @Query(
+        """
+        DELETE FROM workspace_excluded_paths
+        WHERE workspace_id = :workspaceId AND file_path = :filePath
+        """
+    )
+    suspend fun deleteExcludedPath(workspaceId: Long, filePath: String)
+
+    @Query(
+        """
+        SELECT file_path
+        FROM workspace_excluded_paths
+        WHERE workspace_id = :workspaceId
+        """
+    )
+    suspend fun getExcludedPathsInWorkspace(workspaceId: Long): List<String>
 }

@@ -60,7 +60,11 @@ class DatabaseBackupManagerTest {
 
     private fun openDb(): TaSaSDatabase =
         Room.databaseBuilder(context, TaSaSDatabase::class.java, TaSaSDatabase.DB_NAME)
-            .addMigrations(TaSaSDatabase.MIGRATION_1_2, TaSaSDatabase.MIGRATION_2_3)
+            .addMigrations(
+                TaSaSDatabase.MIGRATION_1_2,
+                TaSaSDatabase.MIGRATION_2_3,
+                TaSaSDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 

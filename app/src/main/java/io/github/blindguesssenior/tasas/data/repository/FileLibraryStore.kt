@@ -11,6 +11,7 @@ import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.local.dao.FileTagRow
 import io.github.blindguesssenior.tasas.data.local.entity.ManagedFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.TagEntity
+import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceExcludedPathEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceFileTagEntity
 import io.github.blindguesssenior.tasas.util.LocalizedMessageException
@@ -90,6 +91,7 @@ internal class FileLibraryStore(
         name = tagName,
         colorArgb = colorArgb,
         timestampMs = timestampMs,
+        pageIndex = pageIndex,
         colorGroupId = colorGroupId
     )
 
@@ -159,6 +161,7 @@ internal class FileLibraryStore(
                 val insertedRow = fileDao.insertWorkspaceFile(
                     WorkspaceFileEntity(workspaceId = workspaceId, fileId = fileId)
                 )
+                fileDao.deleteExcludedPath(workspaceId, candidate.filePath)
                 if (insertedRow != -1L) {
                     if (compiledRules != null) {
                         val ctx = AutoTagFileContext(
@@ -234,6 +237,9 @@ internal class FileLibraryStore(
                     fileDao.insertWorkspaceFile(
                         WorkspaceFileEntity(workspaceId = targetWorkspaceId, fileId = fileId)
                     )
+                    fileDao.getById(fileId)?.filePath?.let { path ->
+                        fileDao.deleteExcludedPath(targetWorkspaceId, path)
+                    }
                 }
             }
         }
@@ -243,6 +249,14 @@ internal class FileLibraryStore(
             val fileDao = db.fileDao()
             db.withTransaction {
                 for (fileId in fileIds) {
+                    fileDao.getById(fileId)?.filePath?.let { path ->
+                        fileDao.insertExcludedPath(
+                            WorkspaceExcludedPathEntity(
+                                workspaceId = workspaceId,
+                                filePath = path
+                            )
+                        )
+                    }
                     fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
                     fileDao.deleteWorkspaceFile(workspaceId, fileId)
                 }
@@ -254,12 +268,14 @@ internal class FileLibraryStore(
         workspaceId: Long,
         fileId: Long,
         orderedTagIds: List<Long>,
-        timestampsOverride: Map<Long, Long?>? = null
+        timestampsOverride: Map<Long, Long?>? = null,
+        pageIndicesOverride: Map<Long, Int?>? = null
     ) = coordinator.withSharedAccess { db ->
         val fileDao = db.fileDao()
         db.withTransaction {
-            val existingTimestamps = fileDao.getFileTagsForFileInWorkspace(workspaceId, fileId)
-                .associate { it.tagId to it.timestampMs }
+            val existingRows = fileDao.getFileTagsForFileInWorkspace(workspaceId, fileId)
+            val existingTimestamps = existingRows.associate { it.tagId to it.timestampMs }
+            val existingPageIndices = existingRows.associate { it.tagId to it.pageIndex }
             fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
             orderedTagIds.distinct().forEachIndexed { index, tagId ->
                 val ts = if (timestampsOverride != null && timestampsOverride.containsKey(tagId)) {
@@ -267,13 +283,19 @@ internal class FileLibraryStore(
                 } else {
                     existingTimestamps[tagId]
                 }
+                val pageIdx = if (pageIndicesOverride != null && pageIndicesOverride.containsKey(tagId)) {
+                    pageIndicesOverride[tagId]
+                } else {
+                    existingPageIndices[tagId]
+                }
                 fileDao.insertWorkspaceFileTag(
                     WorkspaceFileTagEntity(
                         workspaceId = workspaceId,
                         fileId = fileId,
                         tagId = tagId,
                         sortOrder = index,
-                        timestampMs = ts
+                        timestampMs = ts,
+                        pageIndex = pageIdx
                     )
                 )
             }
@@ -318,6 +340,16 @@ internal class FileLibraryStore(
     ) = coordinator.withSharedAccess { db ->
         val fileDao = db.fileDao()
         fileDao.updateFileTagTimestamp(workspaceId, fileId, tagId, timestampMs)
+    }
+
+    suspend fun setFileTagPageIndex(
+        workspaceId: Long,
+        fileId: Long,
+        tagId: Long,
+        pageIndex: Int?
+    ) = coordinator.withSharedAccess { db ->
+        val fileDao = db.fileDao()
+        fileDao.updateFileTagPageIndex(workspaceId, fileId, tagId, pageIndex)
     }
 
     suspend fun relinkFile(fileId: Long, newFile: File): Result<Unit> = coordinator.withSharedAccess { db ->

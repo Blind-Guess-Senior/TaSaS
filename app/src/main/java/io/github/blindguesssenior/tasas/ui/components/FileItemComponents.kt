@@ -59,6 +59,11 @@ internal fun resolveActiveVideoFrameMs(
     matchesFilter: (TagItem) -> Boolean
 ): Long? = tags.firstOrNull { it.timestampMs != null && matchesFilter(it) }?.timestampMs
 
+internal fun resolveActivePdfPageIndex(
+    tags: List<TagItem>,
+    matchesFilter: (TagItem) -> Boolean
+): Int? = tags.firstOrNull { it.pageIndex != null && matchesFilter(it) }?.pageIndex
+
 @Composable
 internal fun FileNameText(
     file: FileItem,
@@ -107,6 +112,9 @@ internal fun LibraryFileItem(
     val activeFrameMs = remember(file.tags, selectedTagIds) {
         resolveActiveVideoFrameMs(file.tags) { it.id in selectedTagIds }
     }
+    val activePdfPage = remember(file.tags, selectedTagIds) {
+        resolveActivePdfPageIndex(file.tags) { it.id in selectedTagIds }
+    }
     val editTags = { onEditTags(file.id) }
     val relink = { onRelink(file.id) }
     fun openFile() {
@@ -148,11 +156,11 @@ internal fun LibraryFileItem(
 
     if (viewMode == ViewMode.LIST) {
         FileListRow(
-            file, activeFrameMs, groupsById, wallpaperTagColors, selected, clickModifier,
+            file, activeFrameMs, activePdfPage, groupsById, wallpaperTagColors, selected, clickModifier,
             actions = if (inSelectionMode) null else { { actions(false) } }
         )
     } else {
-        FileGridCard(file, activeFrameMs, groupsById, wallpaperTagColors, selected, clickModifier) {
+        FileGridCard(file, activeFrameMs, activePdfPage, groupsById, wallpaperTagColors, selected, clickModifier) {
             actions(true)
         }
     }
@@ -162,6 +170,7 @@ internal fun LibraryFileItem(
 private fun FileListRow(
     file: FileItem,
     videoFrameTimestampMs: Long?,
+    pdfPageIndex: Int?,
     groupsById: Map<Long, ColorGroupItem>,
     wallpaperTagColors: Boolean,
     selected: Boolean,
@@ -181,6 +190,7 @@ private fun FileListRow(
                     mimeType = file.mimeType,
                     isMissing = file.isMissing,
                     videoFrameTimestampMs = videoFrameTimestampMs,
+                    pdfPageIndex = pdfPageIndex,
                     lastModified = file.lastModified,
                     modifier = Modifier.size(52.dp)
                 )
@@ -218,6 +228,7 @@ private fun FileListRow(
 private fun FileGridCard(
     file: FileItem,
     videoFrameTimestampMs: Long?,
+    pdfPageIndex: Int?,
     groupsById: Map<Long, ColorGroupItem>,
     wallpaperTagColors: Boolean,
     selected: Boolean,
@@ -245,6 +256,7 @@ private fun FileGridCard(
                     mimeType = file.mimeType,
                     isMissing = file.isMissing,
                     videoFrameTimestampMs = videoFrameTimestampMs,
+                    pdfPageIndex = pdfPageIndex,
                     lastModified = file.lastModified,
                     modifier = Modifier.fillMaxSize()
                 )

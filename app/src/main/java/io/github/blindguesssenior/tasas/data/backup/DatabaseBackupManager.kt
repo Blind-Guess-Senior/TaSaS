@@ -53,20 +53,38 @@ class DatabaseBackupManager private constructor(
     suspend fun exportBackup(destinationUri: Uri): Result<Unit> =
         withBackupAccess {
             runCatching {
-                val tempFile = File(context.cacheDir, "tasas_backup_${System.currentTimeMillis()}.db")
+                val ts = System.currentTimeMillis()
+                val tempFile = File(context.cacheDir, "tasas_backup_$ts.db")
+                val verifyFile = File(context.cacheDir, "tasas_backup_verify_$ts.db")
                 try {
                     if (tempFile.exists()) tempFile.delete()
+                    if (verifyFile.exists()) verifyFile.delete()
                     val db = databaseProvider().openHelper.writableDatabase
                     db.execSQL("VACUUM INTO ?", arrayOf(tempFile.absolutePath))
+
+                    validateSqliteBackup(tempFile)
 
                     context.contentResolver.openOutputStream(destinationUri)?.use { out ->
                         tempFile.inputStream().use { input ->
                             input.copyTo(out)
                         }
+                        out.flush()
                     } ?: throw LocalizedMessageException(R.string.err_backup_export_open_failed)
+
+                    context.contentResolver.openInputStream(destinationUri)?.use { input ->
+                        verifyFile.outputStream().use { out ->
+                            input.copyTo(out)
+                        }
+                    } ?: throw LocalizedMessageException(R.string.err_backup_export_verify_failed)
+
+                    if (verifyFile.length() != tempFile.length()) {
+                        throw LocalizedMessageException(R.string.err_backup_export_verify_failed)
+                    }
+                    validateSqliteBackup(verifyFile)
                     Unit
                 } finally {
                     tempFile.delete()
+                    verifyFile.delete()
                 }
             }
         }

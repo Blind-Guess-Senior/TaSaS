@@ -72,8 +72,9 @@ class TaSaSRepository(
         workspaceId: Long,
         fileId: Long,
         orderedTagIds: List<Long>,
-        timestampsOverride: Map<Long, Long?>? = null
-    ) = files.setFileTagsInWorkspace(workspaceId, fileId, orderedTagIds, timestampsOverride)
+        timestampsOverride: Map<Long, Long?>? = null,
+        pageIndicesOverride: Map<Long, Int?>? = null
+    ) = files.setFileTagsInWorkspace(workspaceId, fileId, orderedTagIds, timestampsOverride, pageIndicesOverride)
 
     suspend fun batchApplyTagChanges(
         workspaceId: Long,
@@ -85,6 +86,9 @@ class TaSaSRepository(
     suspend fun setFileTagTimestamp(workspaceId: Long, fileId: Long, tagId: Long, timestampMs: Long?) =
         files.setFileTagTimestamp(workspaceId, fileId, tagId, timestampMs)
 
+    suspend fun setFileTagPageIndex(workspaceId: Long, fileId: Long, tagId: Long, pageIndex: Int?) =
+        files.setFileTagPageIndex(workspaceId, fileId, tagId, pageIndex)
+
     suspend fun relinkFile(fileId: Long, newFile: File): Result<Unit> = files.relinkFile(fileId, newFile)
     suspend fun recoverMissingFilesInDirectory(rootDir: File): Int = files.recoverMissingFilesInDirectory(rootDir)
 
@@ -94,8 +98,13 @@ class TaSaSRepository(
     fun observeWatchedFolderCount(workspaceId: Long): Flow<Int> =
         automation.observeWatchedFolderCount(workspaceId)
 
-    suspend fun addWatchedFolder(workspaceId: Long, dir: File, recursive: Boolean = true): Result<Long> =
-        automation.addWatchedFolder(workspaceId, dir, recursive)
+    suspend fun addWatchedFolder(
+        workspaceId: Long,
+        dir: File,
+        recursive: Boolean = true,
+        enabled: Boolean = false
+    ): Result<Long> =
+        automation.addWatchedFolder(workspaceId, dir, recursive, enabled)
 
     suspend fun setWatchedFolderEnabled(id: Long, enabled: Boolean) = automation.setWatchedFolderEnabled(id, enabled)
     suspend fun setWatchedFolderRecursive(id: Long, recursive: Boolean) =

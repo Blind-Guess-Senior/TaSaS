@@ -1,6 +1,6 @@
 # TaSaS — Agent & Contributor Guide
 
-TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 3`, manual DI via `AppContainer`).
+TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 4`, manual DI via `AppContainer`).
 
 Use this map to jump directly to the right files without scanning the whole repository. Keep this file updated whenever modules are added, split, or removed.
 
@@ -14,7 +14,7 @@ Use this map to jump directly to the right files without scanning the whole repo
    - `managed_files` can be linked to multiple workspaces via `workspace_files`.
    - `tags`, `color_groups`, `watched_folders`, and `auto_tag_rules` belong strictly to a single `workspace_id`.
    - Cross-workspace search deduplicates tag chips by normalized lowercase `tag.name` (`Locale.ROOT`), never by single-workspace `tag.id`.
-4. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `3` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `TaSaSDatabaseMigrationTest.kt`.
+4. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `4` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `TaSaSDatabaseMigrationTest.kt`.
 
 ---
 
@@ -27,10 +27,10 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `MainActivity.kt` — Single-Activity `NavHost`, storage permission gate, `ON_RESUME` foreground sync/refresh hook, and shared snackbar host.
 
 ### Persistence (`data/local/`)
-- `TaSaSDatabase.kt` — Room database (`v3`), migrations `1 -> 2 -> 3`, WAL mode.
+- `TaSaSDatabase.kt` — Room database (`v4`), migrations `1 -> 2 -> 3 -> 4`, WAL mode.
 - `DatabaseCoordinator.kt` — Restore-safe `observe { db -> Flow }`, shared/exclusive read-write lock (`withSharedAccess` / `withExclusiveAccess`), and `replaceDatabase()` hot-swap.
 - `dao/` — `WorkspaceDao.kt`, `ColorGroupDao.kt`, `TagDao.kt`, `FileDao.kt`, `AutomationDao.kt`.
-- `entity/` — `WorkspaceEntity.kt`, `ManagedFileEntity.kt`, `WorkspaceFileEntity.kt`, `TagEntity.kt`, `WorkspaceFileTagEntity.kt`, `ColorGroupEntity.kt`, `WatchedFolderEntity.kt`, `AutoTagRuleEntity.kt`.
+- `entity/` — `WorkspaceEntity.kt`, `ManagedFileEntity.kt`, `WorkspaceFileEntity.kt`, `WorkspaceExcludedPathEntity.kt`, `TagEntity.kt`, `WorkspaceFileTagEntity.kt`, `ColorGroupEntity.kt`, `WatchedFolderEntity.kt`, `AutoTagRuleEntity.kt`.
 
 ### Data & Domain (`data/`)
 - `repository/TaSaSRepository.kt` — Thin public facade delegating to 4 internal stores:
@@ -59,7 +59,7 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `WatchedFoldersScreen.kt`, `AutoTagScreen.kt`, `SettingsScreen.kt`, `PermissionScreen.kt`.
 
 ### Shared UI Components, Theme & Utils
-- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`), `FileTagSheets.kt` (`SingleFileTagSheet`, `BatchTagSheet`), `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `HsvColorPicker.kt`.
+- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`), `FileTagSheets.kt` (`SingleFileTagSheet`, `BatchTagSheet`), `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PdfPagePickerDialog.kt`, `HsvColorPicker.kt`.
 - `ui/theme/` — `Theme.kt`, `TagColorResolver.kt` (Compose `Color`/`ColorScheme` resolution for the 5 built-in wallpaper slots + custom colors).
 - `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `VideoFrameLoader.kt`, `FileActions.kt`, `LocalizedMessageException.kt`.
 

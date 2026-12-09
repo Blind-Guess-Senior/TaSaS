@@ -41,7 +41,8 @@ sealed interface LibraryAction {
     data class SetFileTags(
         val fileId: Long,
         val orderedTagIds: List<Long>,
-        val timestampsOverride: Map<Long, Long?>
+        val timestampsOverride: Map<Long, Long?>,
+        val pageIndicesOverride: Map<Long, Int?> = emptyMap()
     ) : LibraryAction
 
     data class BatchApplyTagChanges(

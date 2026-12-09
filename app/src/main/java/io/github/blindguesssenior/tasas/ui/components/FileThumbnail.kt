@@ -44,6 +44,8 @@ import io.github.blindguesssenior.tasas.util.MimeUtils
 import io.github.blindguesssenior.tasas.util.ThumbnailDecodeCache
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import io.github.blindguesssenior.tasas.util.thumbnailLastModified
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 internal object PdfThumbnailCache {
@@ -53,25 +55,40 @@ internal object PdfThumbnailCache {
 
     fun get(
         filePath: String,
+        pageIndex: Int = 0,
         lastModified: Long = 0L,
         maxWidthPx: Int = 360,
         maxHeightPx: Int = 480
-    ): Bitmap? = cache.get(cacheKey(File(filePath), lastModified, maxWidthPx, maxHeightPx))
+    ): Bitmap? = cache.get(cacheKey(File(filePath), pageIndex, lastModified, maxWidthPx, maxHeightPx))
 
-    suspend fun renderFirstPage(
+    suspend fun getPageCount(filePath: String): Int = withContext(Dispatchers.IO) {
+        val file = File(filePath)
+        if (!file.isFile) return@withContext 0
+        runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer -> renderer.pageCount }
+            }
+        }.getOrDefault(0)
+    }
+
+    suspend fun renderPage(
         filePath: String,
+        pageIndex: Int = 0,
         lastModified: Long = 0L,
         maxWidthPx: Int = 360,
-        maxHeightPx: Int = 480
-    ): Bitmap? {
+        maxHeightPx: Int = 480,
+        useCache: Boolean = true
+    ): Bitmap? = withContext(Dispatchers.IO) {
         val file = File(filePath)
-        val key = cacheKey(file, lastModified, maxWidthPx, maxHeightPx)
-        return cache.getOrDecode(key) {
+        val safePageIndex = pageIndex.coerceAtLeast(0)
+        val key = cacheKey(file, safePageIndex, lastModified, maxWidthPx, maxHeightPx)
+        cache.getOrDecode(key, useCache) {
             if (!file.isFile) return@getOrDecode null
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     if (renderer.pageCount <= 0) return@getOrDecode null
-                    renderer.openPage(0).use { page ->
+                    val clampedPage = safePageIndex.coerceIn(0, renderer.pageCount - 1)
+                    renderer.openPage(clampedPage).use { page ->
                         val scale = minOf(
                             maxWidthPx.toFloat() / page.width.coerceAtLeast(1),
                             maxHeightPx.toFloat() / page.height.coerceAtLeast(1)
@@ -88,8 +105,8 @@ internal object PdfThumbnailCache {
         }
     }
 
-    private fun cacheKey(file: File, lastModified: Long, width: Int, height: Int): String =
-        "${file.path}@${thumbnailLastModified(file, lastModified)}@${width}x$height"
+    private fun cacheKey(file: File, pageIndex: Int, lastModified: Long, width: Int, height: Int): String =
+        "${file.path}@${thumbnailLastModified(file, lastModified)}@p$pageIndex@${width}x$height"
 }
 
 @Composable
@@ -99,6 +116,7 @@ fun FileThumbnail(
     isMissing: Boolean,
     modifier: Modifier = Modifier,
     videoFrameTimestampMs: Long? = null,
+    pdfPageIndex: Int? = null,
     lastModified: Long = 0L
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -191,12 +209,13 @@ fun FileThumbnail(
             }
 
             MimeUtils.isPdf(mimeType) -> {
-                var pdfBitmap by remember(filePath, lastModified) {
-                    mutableStateOf(PdfThumbnailCache.get(filePath, lastModified))
+                val targetPage = (pdfPageIndex ?: 0).coerceAtLeast(0)
+                var pdfBitmap by remember(filePath, targetPage, lastModified) {
+                    mutableStateOf(PdfThumbnailCache.get(filePath, targetPage, lastModified))
                 }
-                LaunchedEffect(filePath, lastModified) {
+                LaunchedEffect(filePath, targetPage, lastModified) {
                     if (pdfBitmap == null) {
-                        pdfBitmap = PdfThumbnailCache.renderFirstPage(filePath, lastModified)
+                        pdfBitmap = PdfThumbnailCache.renderPage(filePath, targetPage, lastModified)
                     }
                 }
                 val bmp = pdfBitmap
@@ -213,6 +232,19 @@ fun FileThumbnail(
                         contentDescription = "PDF",
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(28.dp)
+                    )
+                }
+                if (pdfPageIndex != null) {
+                    Text(
+                        text = "P.${pdfPageIndex + 1}",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
                     )
                 }
             }

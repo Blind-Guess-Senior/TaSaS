@@ -403,8 +403,8 @@ fun LibraryScreen(
             onCreateOrAttachTag = { name, color, groupId, onComplete ->
                 onAction(LibraryAction.CreateOrAttachTag(name, color, groupId, onComplete))
             },
-            onCommitChanges = { tagIds, timestamps ->
-                onAction(LibraryAction.SetFileTags(file.id, tagIds, timestamps))
+            onCommitChanges = { tagIds, timestamps, pageIndices ->
+                onAction(LibraryAction.SetFileTags(file.id, tagIds, timestamps, pageIndices))
             }
         )
     }

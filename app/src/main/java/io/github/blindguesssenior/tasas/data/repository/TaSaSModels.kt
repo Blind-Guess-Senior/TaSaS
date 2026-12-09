@@ -45,6 +45,7 @@ data class TagItem(
     val colorArgb: Int,
     val fileCount: Int = 0,
     val timestampMs: Long? = null,
+    val pageIndex: Int? = null,
     val colorGroupId: Long? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,

@@ -326,7 +326,12 @@ class TaSaSRepositoryTest {
         File(watchDir, "a.jpg").writeText("img1")
         File(subDir, "b.jpg").writeText("img2")
 
-        repo.addWatchedFolder(ws, watchDir, recursive = true).getOrThrow()
+        val folderId = repo.addWatchedFolder(ws, watchDir, recursive = true).getOrThrow()
+        // Newly added watched folders start disabled by default (#51)
+        assertFalse(repo.observeWatchedFolders(ws).first().single().enabled)
+        assertEquals(0, repo.syncWatchedFoldersForWorkspace(ws))
+
+        repo.setWatchedFolderEnabled(folderId, true)
         val firstSync = repo.syncWatchedFoldersForWorkspace(ws)
         assertEquals(2, firstSync)
 
@@ -341,6 +346,63 @@ class TaSaSRepositoryTest {
         File(watchDir, "c.png").writeText("img3")
         assertEquals(1, repo.syncWatchedFoldersForWorkspace(ws))
         assertEquals(3, repo.observeWorkspaceFiles(ws).first().size)
+    }
+
+    @Test
+    fun removedFileIsNotReimportedByWatchedFolderSyncUntilManuallyReimported() = runTest {
+        val ws = repo.createWorkspace("Library").getOrThrow()
+        val watchDir = File(tempFolder.root, "Docs").apply { mkdirs() }
+        val keepFile = File(watchDir, "keep.txt").apply { writeText("keep") }
+        val removeFile = File(watchDir, "remove.txt").apply { writeText("remove") }
+
+        val folderId = repo.addWatchedFolder(ws, watchDir, recursive = true).getOrThrow()
+        repo.setWatchedFolderEnabled(folderId, true)
+        assertEquals(2, repo.syncWatchedFoldersForWorkspace(ws))
+
+        val removedId = repo.observeWorkspaceFiles(ws).first().first { it.displayName == "remove.txt" }.id
+        repo.removeFilesFromWorkspace(ws, listOf(removedId))
+        assertEquals(listOf("keep.txt"), repo.observeWorkspaceFiles(ws).first().map { it.displayName })
+
+        // Watched-folder sync must NOT re-add the manually removed file (#52)
+        assertEquals(0, repo.syncWatchedFoldersForWorkspace(ws))
+        assertEquals(listOf("keep.txt"), repo.observeWorkspaceFiles(ws).first().map { it.displayName })
+
+        // Manual re-import succeeds and clears exclusion
+        assertEquals(1, repo.importFiles(ws, listOf(removeFile)))
+        assertEquals(setOf("keep.txt", "remove.txt"), repo.observeWorkspaceFiles(ws).first().map { it.displayName }.toSet())
+        assertTrue(keepFile.exists())
+    }
+
+    @Test
+    fun pdfPageIndexIsPersistedAndPreservedAcrossReorder() = runTest {
+        val ws = repo.createWorkspace("Books").getOrThrow()
+        val pdf = tempFolder.newFile("guide.pdf").apply { writeText("pdf") }
+        repo.importFiles(ws, listOf(pdf))
+        val fileId = repo.observeWorkspaceFiles(ws).first().single().id
+
+        val t1 = repo.createOrAttachTagToWorkspace(ws, "Chapter 3").getOrThrow()
+        val t2 = repo.createOrAttachTagToWorkspace(ws, "Index").getOrThrow()
+
+        repo.setFileTagsInWorkspace(
+            workspaceId = ws,
+            fileId = fileId,
+            orderedTagIds = listOf(t1, t2),
+            pageIndicesOverride = mapOf(t1 to 11)
+        )
+
+        val afterBind = repo.observeWorkspaceFiles(ws).first().single().tags
+        assertEquals(11, afterBind.first { it.id == t1 }.pageIndex)
+        assertEquals(null, afterBind.first { it.id == t2 }.pageIndex)
+
+        // Reorder tags without overriding page indices and verify binding is preserved
+        repo.setFileTagsInWorkspace(ws, fileId, listOf(t2, t1))
+        val afterReorder = repo.observeWorkspaceFiles(ws).first().single().tags
+        assertEquals(listOf("Index", "Chapter 3"), afterReorder.map { it.name })
+        assertEquals(11, afterReorder.first { it.id == t1 }.pageIndex)
+
+        // Clear page index
+        repo.setFileTagPageIndex(ws, fileId, t1, null)
+        assertEquals(null, repo.observeWorkspaceFiles(ws).first().single().tags.first { it.id == t1 }.pageIndex)
     }
 
     @Test

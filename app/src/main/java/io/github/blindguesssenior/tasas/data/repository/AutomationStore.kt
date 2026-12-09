@@ -23,7 +23,12 @@ internal class AutomationStore(
     fun observeWatchedFolderCount(workspaceId: Long): Flow<Int> =
         coordinator.observe { it.automationDao().observeWatchedFolderCount(workspaceId) }
 
-    suspend fun addWatchedFolder(workspaceId: Long, dir: File, recursive: Boolean = true): Result<Long> =
+    suspend fun addWatchedFolder(
+        workspaceId: Long,
+        dir: File,
+        recursive: Boolean = true,
+        enabled: Boolean = false
+    ): Result<Long> =
         coordinator.withSharedAccess { db ->
             runCatching {
                 if (!dir.exists() || !dir.isDirectory) {
@@ -34,7 +39,8 @@ internal class AutomationStore(
                     WatchedFolderEntity(
                         workspaceId = workspaceId,
                         folderPath = canonical,
-                        recursive = recursive
+                        recursive = recursive,
+                        enabled = enabled
                     )
                 )
             }
@@ -77,11 +83,12 @@ internal class AutomationStore(
         }
         collect(dir, 0)
 
-        // Only import files not yet present in this workspace
+        // Only import files not yet present in this workspace and not manually removed from it
         val existingPaths = db.fileDao().getFilePathsInWorkspace(folder.workspaceId).toHashSet()
+        val excludedPaths = db.fileDao().getExcludedPathsInWorkspace(folder.workspaceId).toHashSet()
         val newFiles = candidates.filter { file ->
             val p = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
-            p !in existingPaths
+            p !in existingPaths && p !in excludedPaths
         }
         val count = files.importFiles(db, folder.workspaceId, newFiles)
         db.automationDao().updateLastSyncedAt(folder.id, System.currentTimeMillis())

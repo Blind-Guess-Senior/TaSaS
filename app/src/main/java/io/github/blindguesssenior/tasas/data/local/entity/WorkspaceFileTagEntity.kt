@@ -47,5 +47,7 @@ data class WorkspaceFileTagEntity(
     @ColumnInfo(name = "sort_order", defaultValue = "0")
     val sortOrder: Int = 0,
     @ColumnInfo(name = "timestamp_ms")
-    val timestampMs: Long? = null
+    val timestampMs: Long? = null,
+    @ColumnInfo(name = "page_index")
+    val pageIndex: Int? = null
 )
