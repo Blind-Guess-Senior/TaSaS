@@ -61,6 +61,7 @@ import java.util.Locale
 fun AutoTagScreen(
     workspaceName: String,
     rules: List<AutoTagRuleEntity>,
+    isBusy: Boolean,
     onNavigateBack: () -> Unit,
     onSaveRule: (AutoTagRuleEntity) -> Unit,
     onSetEnabled: (Long, Boolean) -> Unit,
@@ -90,7 +91,7 @@ fun AutoTagScreen(
                 },
                 actions = {
                     if (rules.isNotEmpty()) {
-                        IconButton(onClick = onApplyNow) {
+                        IconButton(onClick = onApplyNow, enabled = !isBusy) {
                             Icon(
                                 Icons.Default.PlayArrow,
                                 contentDescription = stringResource(R.string.auto_tag_apply_now)

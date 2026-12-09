@@ -73,6 +73,8 @@ class TaSaSRepositoryTest {
         val customA = repo.createColorGroup(wsA, "CustomA", 0xFF123456.toInt()).getOrThrow()
         assertTrue(repo.observeColorGroups(wsA).first().any { it.id == customA })
         assertFalse(repo.observeColorGroups(wsB).first().any { it.id == customA })
+        assertTrue(repo.createOrAttachTagToWorkspace(wsB, "Cross-workspace", colorGroupId = customA).isFailure)
+        assertTrue(repo.updateTag(todoInB, "todo", 0xFF123456.toInt(), colorGroupId = customA).isFailure)
     }
 
     @Test
@@ -108,7 +110,7 @@ class TaSaSRepositoryTest {
     }
 
     @Test
-    fun sqlAndOrUntaggedQueriesWorkCorrectly() = runTest {
+    fun workspaceFilesExposeAssignedTagsAndIncludeUntaggedFiles() = runTest {
         val ws = repo.createWorkspace("Main").getOrThrow()
         val f1 = tempFolder.newFile("a.txt").apply { writeText("1") }
         val f2 = tempFolder.newFile("b.txt").apply { writeText("2") }
@@ -122,13 +124,10 @@ class TaSaSRepositoryTest {
         repo.setFileTagsInWorkspace(ws, filesByName["a.txt"]!!.id, listOf(t1, t2))
         repo.setFileTagsInWorkspace(ws, filesByName["b.txt"]!!.id, listOf(t1))
 
-        val andIds = db.fileDao().getFileIdsMatchingAllTags(ws, listOf(t1, t2), 2)
-        val orIds = db.fileDao().getFileIdsMatchingAnyTag(ws, listOf(t1, t2))
-        val untaggedIds = db.fileDao().getUntaggedFileIds(ws)
-
-        assertEquals(listOf(filesByName["a.txt"]!!.id), andIds)
-        assertEquals(setOf(filesByName["a.txt"]!!.id, filesByName["b.txt"]!!.id), orIds.toSet())
-        assertEquals(listOf(filesByName["c.txt"]!!.id), untaggedIds)
+        val tagsByFileName = repo.observeWorkspaceFiles(ws).first().associate { file ->
+            file.displayName to file.tags.map { it.id }
+        }
+        assertEquals(mapOf("a.txt" to listOf(t1, t2), "b.txt" to listOf(t1), "c.txt" to emptyList()), tagsByFileName)
     }
 
     @Test
@@ -149,7 +148,9 @@ class TaSaSRepositoryTest {
         val relocated = File(newDir, "photo_2026.jpg")
         assertTrue(original.renameTo(relocated))
 
+        repo.refreshFileExistence()
         assertTrue(repo.observeWorkspaceFiles(ws).first().single().isMissing)
+        assertTrue(repo.observeAllWorkspaceFiles().first().single().file.isMissing)
 
         val recovered = repo.recoverMissingFilesInDirectory(scanRoot)
         assertEquals(1, recovered)
@@ -263,11 +264,13 @@ class TaSaSRepositoryTest {
         repo.deleteColorGroup(builtins[0].id)
         assertEquals(5, repo.observeColorGroups(ws).first().count { it.isBuiltin })
 
-        val newCustomId = repo.createColorGroup(ws, "Priority", 0xFF123456.toInt()).getOrThrow()
-        repo.updateColorGroup(newCustomId, "High", 0xFF654321.toInt()).getOrThrow()
-        assertEquals("High", repo.observeColorGroups(ws).first().first { it.id == newCustomId }.name)
-        repo.deleteColorGroup(newCustomId)
-        assertFalse(repo.observeColorGroups(ws).first().any { it.id == newCustomId })
+        val customId = customGroups.single().id
+        val updatedColor = 0xFF654321.toInt()
+        repo.updateColorGroup(customId, "High", updatedColor).getOrThrow()
+        assertEquals("High", repo.observeColorGroups(ws).first().first { it.id == customId }.name)
+        assertEquals(updatedColor, repo.observeWorkspaceTags(ws).first().first { it.id == t2 }.colorArgb)
+        repo.deleteColorGroup(customId)
+        assertFalse(repo.observeColorGroups(ws).first().any { it.id == customId })
     }
 
     @Test

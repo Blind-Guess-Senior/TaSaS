@@ -45,6 +45,7 @@ import java.io.File
 fun WatchedFoldersScreen(
     workspaceName: String,
     folders: List<WatchedFolderEntity>,
+    isBusy: Boolean,
     onNavigateBack: () -> Unit,
     onAddFolder: () -> Unit,
     onSyncNow: () -> Unit,
@@ -72,7 +73,7 @@ fun WatchedFoldersScreen(
                 },
                 actions = {
                     if (folders.isNotEmpty()) {
-                        IconButton(onClick = onSyncNow) {
+                        IconButton(onClick = onSyncNow, enabled = !isBusy) {
                             Icon(
                                 Icons.Default.Sync,
                                 contentDescription = stringResource(R.string.watched_folders_sync_now)

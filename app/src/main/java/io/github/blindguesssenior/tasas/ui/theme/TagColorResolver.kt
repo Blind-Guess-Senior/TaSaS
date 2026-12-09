@@ -1,6 +1,5 @@
 package io.github.blindguesssenior.tasas.ui.theme
 
-import android.graphics.Color as AndroidColor
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -8,6 +7,7 @@ import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.TagColorPalette
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
+import io.github.blindguesssenior.tasas.data.repository.TagSorting
 import java.util.Locale
 
 /**
@@ -62,66 +62,16 @@ object TagColorResolver {
         return if (tag.colorArgb != TagColorPalette.NO_COLOR) Color(tag.colorArgb) else null
     }
 
-    /**
-     * Stable color key used for grouping/filtering tags by color or color group.
-     * Returns `null` for uncolored tags.
-     */
-    fun colorBucketKey(
-        tag: TagItem,
-        colorGroupsById: Map<Long, ColorGroupItem>
-    ): String? {
-        val group = tag.colorGroupId?.let { colorGroupsById[it] }
-        if (group != null) return "group:${group.id}"
-        return if (tag.colorArgb != TagColorPalette.NO_COLOR) "argb:${tag.colorArgb}" else null
-    }
+    fun colorBucketKey(tag: TagItem, colorGroupsById: Map<Long, ColorGroupItem>): String? =
+        TagSorting.colorBucketKey(tag, colorGroupsById)
 
     fun sortTags(
         tags: List<TagItem>,
         sortOrder: TagSortOrder,
         colorGroupsById: Map<Long, ColorGroupItem>
-    ): List<TagItem> {
-        return when (sortOrder) {
-            TagSortOrder.NAME_ASC -> tags.sortedBy { it.name.lowercase(Locale.ROOT) }
-            TagSortOrder.CREATED_DESC -> tags.sortedWith(
-                compareByDescending<TagItem> { it.createdAt }
-                    .thenBy { it.name.lowercase(Locale.ROOT) }
-            )
-            TagSortOrder.UPDATED_DESC -> tags.sortedWith(
-                compareByDescending<TagItem> { it.updatedAt }
-                    .thenBy { it.name.lowercase(Locale.ROOT) }
-            )
-            TagSortOrder.COLOR -> tags.sortedWith(
-                compareBy<TagItem>(
-                    { tag ->
-                        val group = tag.colorGroupId?.let { colorGroupsById[it] }
-                        when {
-                            group != null -> 0
-                            tag.colorArgb != TagColorPalette.NO_COLOR -> 1
-                            else -> 2
-                        }
-                    },
-                    { tag ->
-                        val group = tag.colorGroupId?.let { colorGroupsById[it] }
-                        group?.sortOrder ?: Int.MAX_VALUE
-                    },
-                    { tag ->
-                        if (tag.colorGroupId == null && tag.colorArgb != TagColorPalette.NO_COLOR) {
-                            hueOf(tag.colorArgb)
-                        } else {
-                            0f
-                        }
-                    },
-                    { it.name.lowercase(Locale.ROOT) }
-                )
-            )
-        }
-    }
+    ): List<TagItem> = TagSorting.sortTags(tags, sortOrder, colorGroupsById)
 
-    fun hueOf(argb: Int): Float {
-        val hsv = FloatArray(3)
-        AndroidColor.colorToHSV(argb, hsv)
-        return hsv[0]
-    }
+    fun hueOf(argb: Int): Float = TagSorting.hueOf(argb)
 
     fun toHex(color: Color): String {
         val argb = color.toArgb()

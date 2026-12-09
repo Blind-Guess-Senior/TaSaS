@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,20 +59,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
-import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.GlobalSearchHit
 import io.github.blindguesssenior.tasas.data.repository.SearchQueryParser
 import io.github.blindguesssenior.tasas.data.repository.TagItem
+import io.github.blindguesssenior.tasas.ui.components.FileMetadataText
+import io.github.blindguesssenior.tasas.ui.components.FileNameText
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
+import io.github.blindguesssenior.tasas.ui.components.MatchModeBar
+import io.github.blindguesssenior.tasas.ui.components.TagFilterChip
+import io.github.blindguesssenior.tasas.ui.components.TagPillsRow
+import io.github.blindguesssenior.tasas.ui.components.resolveActiveVideoFrameMs
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.ui.viewmodel.SearchState
 import io.github.blindguesssenior.tasas.util.FileActions
-import io.github.blindguesssenior.tasas.util.MimeUtils
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     searchState: SearchState,
+    selectedTagNames: Set<String>,
     workspaceTags: List<TagItem>,
     allGlobalTags: List<TagItem>,
     workspaceColorGroups: List<ColorGroupItem>,
@@ -82,7 +88,7 @@ fun SearchScreen(
     alwaysAskOpenWith: Boolean,
     onNavigateBack: () -> Unit,
     onQueryChange: (String) -> Unit,
-    onToggleTag: (Long) -> Unit,
+    onToggleTag: (String) -> Unit,
     onToggleColorKey: (String) -> Unit,
     onToggleMode: () -> Unit,
     onToggleAllWorkspaces: () -> Unit
@@ -99,13 +105,24 @@ fun SearchScreen(
 
     BackHandler { onNavigateBack() }
 
-    val availableTags = if (searchState.searchAllWorkspaces) allGlobalTags else workspaceTags
+    val availableTags = remember(searchState.searchAllWorkspaces, allGlobalTags, workspaceTags, selectedTagNames) {
+        if (searchState.searchAllWorkspaces) {
+            allGlobalTags
+        } else {
+            val workspaceNames = workspaceTags.mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
+            // Keep selections from other workspaces visible so they can still be cleared here.
+            workspaceTags + allGlobalTags.filter {
+                val name = it.name.lowercase(Locale.ROOT)
+                name in selectedTagNames && name !in workspaceNames
+            }
+        }
+    }
     val parsed = remember(searchState.query) { SearchQueryParser.parse(searchState.query) }
 
     // Preserve exact stable tag order: selecting a tag NEVER jumps it to the front
     val visibleTags = remember(
         availableTags,
-        searchState.selectedTagIds,
+        selectedTagNames,
         searchState.selectedColorKeys,
         searchState.searchAllWorkspaces,
         groupsById,
@@ -113,7 +130,7 @@ fun SearchScreen(
     ) {
         val hashPrefix = parsed.activeHashPrefix
         availableTags.filter { tag ->
-            val isSelected = tag.id in searchState.selectedTagIds
+            val isSelected = tag.name.lowercase(Locale.ROOT) in selectedTagNames
             val matchesHash = hashPrefix.isNullOrEmpty() ||
                 tag.name.contains(hashPrefix, ignoreCase = true)
             val matchesColor = searchState.searchAllWorkspaces ||
@@ -121,9 +138,6 @@ fun SearchScreen(
                 TagColorResolver.colorBucketKey(tag, groupsById) in searchState.selectedColorKeys
             isSelected || (matchesHash && matchesColor)
         }
-    }
-    val selectedTagCount = remember(availableTags, searchState.selectedTagIds) {
-        availableTags.count { it.id in searchState.selectedTagIds }
     }
 
     Scaffold(
@@ -309,33 +323,22 @@ fun SearchScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             visibleTags.forEach { tag ->
-                                val isSelected = tag.id in searchState.selectedTagIds
+                                val isSelected = tag.name.lowercase(Locale.ROOT) in selectedTagNames
                                 val resolved = TagColorResolver.resolveTagColor(
                                     tag,
                                     if (searchState.searchAllWorkspaces) emptyMap() else groupsById,
                                     wallpaperTagColors,
                                     colorScheme
                                 )
-                                FilterChip(
+                                TagFilterChip(
+                                    label = "#${tag.name}",
                                     selected = isSelected,
+                                    color = resolved,
                                     onClick = {
-                                        onToggleTag(tag.id)
+                                        onToggleTag(tag.name)
                                         if (!isSelected && parsed.activeHashPrefix != null) {
                                             onQueryChange(SearchQueryParser.stripTrailingHashToken(searchState.query))
                                         }
-                                    },
-                                    label = { Text("#${tag.name}") },
-                                    leadingIcon = if (resolved != null) {
-                                        {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(9.dp)
-                                                    .clip(CircleShape)
-                                                    .background(resolved)
-                                            )
-                                        }
-                                    } else {
-                                        null
                                     }
                                 )
                             }
@@ -367,26 +370,8 @@ fun SearchScreen(
                             }
                         )
 
-                        if (selectedTagCount >= 2) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                FilterChip(
-                                    selected = searchState.filterMode == FilterMode.AND,
-                                    onClick = {
-                                        if (searchState.filterMode != FilterMode.AND) onToggleMode()
-                                    },
-                                    label = { Text("AND") }
-                                )
-                                FilterChip(
-                                    selected = searchState.filterMode == FilterMode.OR,
-                                    onClick = {
-                                        if (searchState.filterMode != FilterMode.OR) onToggleMode()
-                                    },
-                                    label = { Text("OR") }
-                                )
-                            }
+                        if (selectedTagNames.size >= 2) {
+                            MatchModeBar(mode = searchState.filterMode, onToggleMode = onToggleMode)
                         }
                     }
 
@@ -408,15 +393,11 @@ fun SearchScreen(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(hits, key = { "${it.workspaceId}_${it.file.id}" }) { hit ->
-                        val activeFrameTs = remember(hit.file.tags, searchState.selectedTagIds, parsed.tagOnlyTerms) {
-                            hit.file.tags.firstOrNull { tag ->
-                                tag.timestampMs != null && (
-                                    tag.id in searchState.selectedTagIds ||
-                                        parsed.tagOnlyTerms.any { term ->
-                                            tag.name.contains(term, ignoreCase = true)
-                                        }
-                                    )
-                            }?.timestampMs
+                        val activeFrameTs = remember(hit.file.tags, selectedTagNames, parsed.tagOnlyTerms) {
+                            resolveActiveVideoFrameMs(hit.file.tags) { tag ->
+                                tag.name.lowercase(Locale.ROOT) in selectedTagNames ||
+                                    parsed.tagOnlyTerms.any { tag.name.contains(it, ignoreCase = true) }
+                            }
                         }
                         ListItem(
                             leadingContent = {
@@ -429,26 +410,12 @@ fun SearchScreen(
                                     modifier = Modifier.size(48.dp)
                                 )
                             },
-                            headlineContent = {
-                                Text(
-                                    text = hit.file.displayName,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
+                            headlineContent = { FileNameText(hit.file) },
                             supportingContent = {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val meta = buildString {
-                                        if (searchState.searchAllWorkspaces) {
-                                            append(hit.workspaceName)
-                                            append(" · ")
-                                        }
-                                        append(MimeUtils.formatFileSize(hit.file.sizeBytes))
-                                    }
-                                    Text(
-                                        text = meta,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    FileMetadataText(
+                                        file = hit.file,
+                                        workspaceName = hit.workspaceName.takeIf { searchState.searchAllWorkspaces }
                                     )
                                     if (hit.file.tags.isNotEmpty()) {
                                         TagPillsRow(
@@ -460,7 +427,9 @@ fun SearchScreen(
                                 }
                             },
                             modifier = Modifier.clickable {
-                                if (!hit.file.isMissing) {
+                                if (hit.file.isMissing) {
+                                    Toast.makeText(context, R.string.file_missing_suffix, Toast.LENGTH_SHORT).show()
+                                } else {
                                     FileActions.openWithDefaultApp(
                                         context = context,
                                         filePath = hit.file.filePath,

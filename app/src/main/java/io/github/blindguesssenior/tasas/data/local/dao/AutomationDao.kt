@@ -17,6 +17,9 @@ interface AutomationDao {
     @Query("SELECT * FROM watched_folders WHERE workspace_id = :workspaceId ORDER BY folder_path ASC")
     fun observeWatchedFolders(workspaceId: Long): Flow<List<WatchedFolderEntity>>
 
+    @Query("SELECT COUNT(*) FROM watched_folders WHERE workspace_id = :workspaceId")
+    fun observeWatchedFolderCount(workspaceId: Long): Flow<Int>
+
     @Query("SELECT * FROM watched_folders WHERE enabled = 1")
     suspend fun getAllEnabledWatchedFolders(): List<WatchedFolderEntity>
 
@@ -39,6 +42,9 @@ interface AutomationDao {
 
     @Query("SELECT * FROM auto_tag_rules WHERE workspace_id = :workspaceId ORDER BY sort_order ASC, id ASC")
     fun observeAutoTagRules(workspaceId: Long): Flow<List<AutoTagRuleEntity>>
+
+    @Query("SELECT COUNT(*) FROM auto_tag_rules WHERE workspace_id = :workspaceId")
+    fun observeAutoTagRuleCount(workspaceId: Long): Flow<Int>
 
     @Query("SELECT * FROM auto_tag_rules WHERE workspace_id = :workspaceId AND enabled = 1 ORDER BY sort_order ASC, id ASC")
     suspend fun getEnabledAutoTagRules(workspaceId: Long): List<AutoTagRuleEntity>

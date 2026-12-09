@@ -6,9 +6,13 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.local.DatabaseCoordinator
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.local.entity.WorkspaceEntity
+import io.github.blindguesssenior.tasas.data.repository.TaSaSRepository
 import io.github.blindguesssenior.tasas.util.LocalizedMessageException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -78,6 +82,29 @@ class DatabaseBackupManagerTest {
         assertTrue("Restore should succeed for v3 backup: ${restoreResult.exceptionOrNull()}", restoreResult.isSuccess)
         val restoredNames = db.workspaceDao().getAll().map { it.name }
         assertEquals(listOf("BackupTest"), restoredNames)
+    }
+
+    @Test
+    fun coordinatedRestoreUpdatesAnExistingRepositoryCollector() = runTest {
+        val coordinator = DatabaseCoordinator(dbFactory = ::openDb, initialDb = db)
+        val repo = TaSaSRepository(coordinator)
+        val coordinatedBackup = DatabaseBackupManager(context, coordinator)
+        val uri = Uri.fromFile(File(tempFolder.root, "coordinated.db"))
+        repo.createWorkspace("Saved").getOrThrow()
+        coordinatedBackup.exportBackup(uri).getOrThrow()
+        repo.createWorkspace("Later").getOrThrow()
+
+        val names = Channel<List<String>>(Channel.UNLIMITED)
+        backgroundScope.launch {
+            repo.observeWorkspaces().collect { workspaces -> names.send(workspaces.map { it.name }) }
+        }
+        assertEquals(listOf("Saved", "Later"), names.receive())
+
+        val result = coordinatedBackup.restoreBackup(uri)
+        db = coordinator.database
+        result.getOrThrow()
+        assertEquals(listOf("Saved"), names.receive())
+        assertEquals(1, coordinator.generation.value)
     }
 
     @Test

@@ -58,6 +58,9 @@ interface TagDao {
     @Query("SELECT * FROM tags WHERE workspace_id = :workspaceId AND name = :name COLLATE NOCASE LIMIT 1")
     suspend fun findByNameInWorkspace(workspaceId: Long, name: String): TagEntity?
 
+    @Query("SELECT * FROM tags WHERE workspace_id = :workspaceId")
+    suspend fun getByWorkspace(workspaceId: Long): List<TagEntity>
+
     @Query("SELECT * FROM tags WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): TagEntity?
 
@@ -81,8 +84,8 @@ interface TagDao {
     @Query("UPDATE tags SET color_group_id = :groupId WHERE workspace_id = :workspaceId AND color_group_id IS NULL AND color_argb = :colorArgb")
     suspend fun linkUnassignedTagsByColor(workspaceId: Long, colorArgb: Int, groupId: Long)
 
-    @Query("UPDATE tags SET color_argb = 0 WHERE color_group_id = :groupId")
-    suspend fun clearColorArgbForGroup(groupId: Long)
+    @Query("UPDATE tags SET color_argb = :colorArgb WHERE color_group_id = :groupId")
+    suspend fun updateColorArgbForGroup(groupId: Long, colorArgb: Int)
 
     @Query("DELETE FROM workspace_file_tags WHERE workspace_id = :workspaceId AND tag_id = :tagId")
     suspend fun deleteWorkspaceFileTagsForTag(workspaceId: Long, tagId: Long)

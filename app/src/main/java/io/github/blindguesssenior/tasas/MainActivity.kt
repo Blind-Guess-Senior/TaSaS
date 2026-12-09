@@ -36,6 +36,8 @@ import androidx.navigation.navArgument
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.ui.screens.AutoTagScreen
 import io.github.blindguesssenior.tasas.ui.screens.FilePickerScreen
+import io.github.blindguesssenior.tasas.ui.screens.LibraryAction
+import io.github.blindguesssenior.tasas.ui.screens.LibraryNavTarget
 import io.github.blindguesssenior.tasas.ui.screens.LibraryScreen
 import io.github.blindguesssenior.tasas.ui.screens.PermissionScreen
 import io.github.blindguesssenior.tasas.ui.screens.PickerMode
@@ -43,7 +45,9 @@ import io.github.blindguesssenior.tasas.ui.screens.SearchScreen
 import io.github.blindguesssenior.tasas.ui.screens.SettingsScreen
 import io.github.blindguesssenior.tasas.ui.screens.WatchedFoldersScreen
 import io.github.blindguesssenior.tasas.ui.theme.TaSaSTheme
+import io.github.blindguesssenior.tasas.ui.viewmodel.AutomationViewModel
 import io.github.blindguesssenior.tasas.ui.viewmodel.MainViewModel
+import io.github.blindguesssenior.tasas.ui.viewmodel.SearchViewModel
 import io.github.blindguesssenior.tasas.util.FileActions
 
 class MainActivity : ComponentActivity() {
@@ -55,7 +59,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: MainViewModel = viewModel(
                 factory = MainViewModel.Factory(app.container)
             )
-            TaSaSApp(viewModel = viewModel)
+            TaSaSApp(viewModel = viewModel, container = app.container)
         }
     }
 }
@@ -75,7 +79,8 @@ private object Routes {
 }
 
 @Composable
-private fun TaSaSApp(viewModel: MainViewModel) {
+private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
+    val automationViewModel: AutomationViewModel = viewModel(factory = AutomationViewModel.Factory(container))
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -100,12 +105,12 @@ private fun TaSaSApp(viewModel: MainViewModel) {
 
     var hasStoragePermission by remember { mutableStateOf(FileActions.hasAllFilesAccess()) }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasStoragePermission = FileActions.hasAllFilesAccess()
                 if (hasStoragePermission) {
-                    viewModel.syncWatchedFolders(silent = true)
+                    viewModel.onAppResume()
                 }
             }
         }
@@ -116,6 +121,12 @@ private fun TaSaSApp(viewModel: MainViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(automationViewModel) {
+        automationViewModel.snackbarMessages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -149,69 +160,28 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         composable(Routes.LIBRARY) {
                             val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
                             val kaoDismissedForSession by viewModel.kaoDismissedForSession.collectAsStateWithLifecycle()
-                            val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
-                            val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
+                            val watchedFolderCount by viewModel.watchedFolderCount.collectAsStateWithLifecycle()
+                            val autoTagRuleCount by viewModel.autoTagRuleCount.collectAsStateWithLifecycle()
                             LibraryScreen(
                                 state = libraryState,
-                                onOpenImportPicker = {
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.IMPORT_PICKER)
-                                },
-                                onOpenRelinkPicker = { fileId ->
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.relinkPicker(fileId))
-                                },
-                                onOpenRecoveryScanPicker = {
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.RECOVERY_PICKER)
-                                },
-                                onOpenSearch = {
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.SEARCH)
-                                },
-                                onOpenSettings = {
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.SETTINGS)
-                                },
-                                onOpenWatchedFolders = {
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.WATCHED_FOLDERS)
-                                },
-                                onOpenAutoTag = {
-                                    viewModel.dismissKeepAndroidOpenForSession()
-                                    navController.navigate(Routes.AUTO_TAG)
-                                },
-                                watchedFolderCount = watchedFolders.size,
-                                autoTagRuleCount = autoTagRules.size,
-                                onSelectWorkspace = viewModel::selectWorkspace,
-                                onCreateWorkspace = viewModel::createWorkspace,
-                                onRenameWorkspace = viewModel::renameWorkspace,
-                                onDeleteWorkspace = viewModel::deleteWorkspace,
-                                onToggleFilterTag = viewModel::toggleFilterTag,
-                                onToggleFilterMode = viewModel::toggleFilterMode,
-                                onToggleUntaggedOnly = viewModel::toggleUntaggedOnly,
-                                onClearFilters = viewModel::clearFilters,
-                                onToggleFileSelection = viewModel::toggleFileSelection,
-                                onSelectAllVisible = viewModel::selectAllVisibleFiles,
-                                onClearSelection = viewModel::clearSelection,
-                                onSetViewMode = viewModel::setViewMode,
-                                onSetSortOrder = viewModel::setSortOrder,
-                                onRemoveFiles = viewModel::removeFilesFromActiveWorkspace,
-                                onAddFilesToWorkspace = viewModel::addFilesToWorkspace,
-                                onCreateOrAttachTag = viewModel::createTagInActiveWorkspace,
-                                onUpdateTag = viewModel::updateTag,
-                                onRemoveTagFromWorkspace = viewModel::removeTagFromActiveWorkspace,
-                                onSetTagSortOrder = viewModel::setTagSortOrder,
-                                onSetTagGroupByColor = viewModel::setTagGroupByColor,
-                                onSetTagBarExpanded = viewModel::setTagBarExpanded,
-                                onCreateColorGroup = viewModel::createColorGroup,
-                                onUpdateColorGroup = viewModel::updateColorGroup,
-                                onDeleteColorGroup = viewModel::deleteColorGroup,
-                                onSetFileTags = viewModel::setFileTags,
-                                onBatchApplyTagChanges = viewModel::batchApplyTagChanges,
+                                watchedFolderCount = watchedFolderCount,
+                                autoTagRuleCount = autoTagRuleCount,
                                 kaoDismissedForSession = kaoDismissedForSession,
-                                onDismissKeepAndroidOpenForSession = viewModel::dismissKeepAndroidOpenForSession,
-                                onDismissKeepAndroidOpen = viewModel::dismissKeepAndroidOpen
+                                onAction = viewModel::onLibraryAction,
+                                onNavigate = { target ->
+                                    viewModel.onLibraryAction(LibraryAction.DismissKeepAndroidOpenForSession)
+                                    navController.navigate(
+                                        when (target) {
+                                            LibraryNavTarget.ImportPicker -> Routes.IMPORT_PICKER
+                                            LibraryNavTarget.RecoveryPicker -> Routes.RECOVERY_PICKER
+                                            is LibraryNavTarget.RelinkPicker -> Routes.relinkPicker(target.fileId)
+                                            LibraryNavTarget.Search -> Routes.SEARCH
+                                            LibraryNavTarget.Settings -> Routes.SETTINGS
+                                            LibraryNavTarget.WatchedFolders -> Routes.WATCHED_FOLDERS
+                                            LibraryNavTarget.AutoTag -> Routes.AUTO_TAG
+                                        }
+                                    )
+                                }
                             )
                         }
 
@@ -241,33 +211,34 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 mode = PickerMode.RELINK_SINGLE_FILE,
                                 onNavigateBack = { navController.popBackStack() },
                                 onFilesPicked = { picked ->
-                                    picked.firstOrNull()?.let { viewModel.relinkFile(fileId, it) }
+                                    picked.firstOrNull()?.let {
+                                        viewModel.onLibraryAction(LibraryAction.RelinkFile(fileId, it))
+                                    }
                                 }
                             )
                         }
 
                         composable(Routes.SEARCH) {
-                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
-                            val searchState by viewModel.searchState.collectAsStateWithLifecycle()
-                            val searchHits by viewModel.searchHits.collectAsStateWithLifecycle()
+                            val searchViewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory(container))
+                            val searchState by searchViewModel.searchState.collectAsStateWithLifecycle()
+                            val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
+                            val searchHits by searchViewModel.searchHits.collectAsStateWithLifecycle()
                             SearchScreen(
                                 searchState = searchState,
-                                workspaceTags = libraryState.workspaceTags,
-                                allGlobalTags = libraryState.allGlobalTags,
-                                workspaceColorGroups = libraryState.colorGroups,
+                                selectedTagNames = searchState.selectedTagNames,
+                                workspaceTags = searchUiState.workspaceTags,
+                                allGlobalTags = searchUiState.allGlobalTags,
+                                workspaceColorGroups = searchUiState.workspaceColorGroups,
                                 wallpaperTagColors = preferences.wallpaperTagColors,
                                 showColorGroupNames = preferences.showColorGroupNames,
                                 hits = searchHits,
                                 alwaysAskOpenWith = preferences.alwaysAskOpenWith,
-                                onNavigateBack = {
-                                    viewModel.resetSearchState()
-                                    navController.popBackStack()
-                                },
-                                onQueryChange = viewModel::updateSearchScreenQuery,
-                                onToggleTag = viewModel::toggleSearchScreenTag,
-                                onToggleColorKey = viewModel::toggleSearchColorKey,
-                                onToggleMode = viewModel::toggleSearchScreenMode,
-                                onToggleAllWorkspaces = viewModel::toggleSearchAllWorkspaces
+                                onNavigateBack = { navController.popBackStack() },
+                                onQueryChange = searchViewModel::updateQuery,
+                                onToggleTag = searchViewModel::toggleTagName,
+                                onToggleColorKey = searchViewModel::toggleColorKey,
+                                onToggleMode = searchViewModel::toggleFilterMode,
+                                onToggleAllWorkspaces = searchViewModel::toggleAllWorkspaces
                             )
                         }
 
@@ -290,17 +261,19 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                         }
 
                         composable(Routes.WATCHED_FOLDERS) {
-                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
-                            val watchedFolders by viewModel.watchedFolders.collectAsStateWithLifecycle()
+                            val workspaceName by automationViewModel.activeWorkspaceName.collectAsStateWithLifecycle()
+                            val watchedFolders by automationViewModel.watchedFolders.collectAsStateWithLifecycle()
+                            val isBusy by automationViewModel.isBusy.collectAsStateWithLifecycle()
                             WatchedFoldersScreen(
-                                workspaceName = libraryState.activeWorkspace?.name.orEmpty(),
+                                workspaceName = workspaceName,
                                 folders = watchedFolders,
+                                isBusy = isBusy,
                                 onNavigateBack = { navController.popBackStack() },
                                 onAddFolder = { navController.navigate(Routes.WATCH_PICKER) },
-                                onSyncNow = { viewModel.syncWatchedFolders(silent = false) },
-                                onSetEnabled = viewModel::setWatchedFolderEnabled,
-                                onSetRecursive = viewModel::setWatchedFolderRecursive,
-                                onDelete = viewModel::deleteWatchedFolder
+                                onSyncNow = automationViewModel::syncWatchedFolders,
+                                onSetEnabled = automationViewModel::setWatchedFolderEnabled,
+                                onSetRecursive = automationViewModel::setWatchedFolderRecursive,
+                                onDelete = automationViewModel::deleteWatchedFolder
                             )
                         }
 
@@ -309,21 +282,23 @@ private fun TaSaSApp(viewModel: MainViewModel) {
                                 mode = PickerMode.PICK_DIRECTORY_FOR_WATCH,
                                 onNavigateBack = { navController.popBackStack() },
                                 onFilesPicked = {},
-                                onDirectoryPicked = { dir -> viewModel.addWatchedFolder(dir) }
+                                onDirectoryPicked = viewModel::addWatchedFolder
                             )
                         }
 
                         composable(Routes.AUTO_TAG) {
-                            val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
-                            val autoTagRules by viewModel.autoTagRules.collectAsStateWithLifecycle()
+                            val workspaceName by automationViewModel.activeWorkspaceName.collectAsStateWithLifecycle()
+                            val autoTagRules by automationViewModel.autoTagRules.collectAsStateWithLifecycle()
+                            val isBusy by automationViewModel.isBusy.collectAsStateWithLifecycle()
                             AutoTagScreen(
-                                workspaceName = libraryState.activeWorkspace?.name.orEmpty(),
+                                workspaceName = workspaceName,
                                 rules = autoTagRules,
+                                isBusy = isBusy,
                                 onNavigateBack = { navController.popBackStack() },
-                                onSaveRule = viewModel::saveAutoTagRule,
-                                onSetEnabled = viewModel::setAutoTagRuleEnabled,
-                                onDeleteRule = viewModel::deleteAutoTagRule,
-                                onApplyNow = viewModel::applyAutoTagRulesToActiveWorkspace
+                                onSaveRule = automationViewModel::saveAutoTagRule,
+                                onSetEnabled = automationViewModel::setAutoTagRuleEnabled,
+                                onDeleteRule = automationViewModel::deleteAutoTagRule,
+                                onApplyNow = automationViewModel::applyAutoTagRulesToActiveWorkspace
                             )
                         }
                     }

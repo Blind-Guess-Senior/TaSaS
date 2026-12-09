@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
-import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -15,14 +14,9 @@ import java.io.File
  * and a multi-tier fallback.
  */
 object VideoFrameLoader {
-    private val cache = object : LruCache<String, Bitmap>(32 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int =
-            (value.allocationByteCount / 1024).coerceAtLeast(1)
-    }
+    private val cache = ThumbnailDecodeCache(maxSizeKiB = 32 * 1024)
 
-    fun clearCache() {
-        cache.evictAll()
-    }
+    fun clearCache() = cache.clear()
 
     fun getCached(
         filePath: String,
@@ -31,7 +25,7 @@ object VideoFrameLoader {
         maxHeight: Int = 360,
         lastModified: Long = 0L
     ): Bitmap? {
-        return cache.get(cacheKey(filePath, timestampMs, maxWidth, maxHeight, lastModified))
+        return cache.get(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified))
     }
 
     fun putCached(
@@ -43,7 +37,7 @@ object VideoFrameLoader {
         lastModified: Long = 0L
     ) {
         val safe = ensureSoftwareBitmap(source, maxWidth, maxHeight, recycleOriginal = false)
-        cache.put(cacheKey(filePath, timestampMs, maxWidth, maxHeight, lastModified), safe)
+        cache.put(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified), safe)
     }
 
     suspend fun getDurationMs(filePath: String): Long = withContext(Dispatchers.IO) {
@@ -72,16 +66,10 @@ object VideoFrameLoader {
         useCache: Boolean = true
     ): Bitmap? = withContext(Dispatchers.IO) {
         val file = File(filePath)
-        val effectiveMod = if (lastModified > 0L) lastModified else file.lastModified()
-        val key = cacheKey(filePath, timestampMs, maxWidth, maxHeight, effectiveMod)
-        if (useCache) {
-            cache.get(key)?.let { return@withContext it }
-        }
-
-        if (!file.exists() || !file.isFile) return@withContext null
-
-        val rawBitmap = runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+        val key = cacheKey(file, timestampMs, maxWidth, maxHeight, lastModified)
+        cache.getOrDecode(key, useCache) {
+            if (!file.isFile) return@getOrDecode null
+            val rawBitmap = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
@@ -134,14 +122,9 @@ object VideoFrameLoader {
                 } finally {
                     retriever.release()
                 }
-            }
-        }.getOrNull() ?: return@withContext null
-
-        val safeBitmap = ensureSoftwareBitmap(rawBitmap, maxWidth, maxHeight, recycleOriginal = true)
-        if (useCache) {
-            cache.put(key, safeBitmap)
+            } ?: return@getOrDecode null
+            ensureSoftwareBitmap(rawBitmap, maxWidth, maxHeight, recycleOriginal = true)
         }
-        safeBitmap
     }
 
     private fun ensureSoftwareBitmap(
@@ -175,12 +158,12 @@ object VideoFrameLoader {
     }
 
     private fun cacheKey(
-        filePath: String,
+        file: File,
         timestampMs: Long?,
         maxWidth: Int,
         maxHeight: Int,
         lastModified: Long
     ): String {
-        return "$filePath@$lastModified@${timestampMs ?: -1L}@${maxWidth}x$maxHeight"
+        return "${file.path}@${thumbnailLastModified(file, lastModified)}@${timestampMs ?: -1L}@${maxWidth}x$maxHeight"
     }
 }

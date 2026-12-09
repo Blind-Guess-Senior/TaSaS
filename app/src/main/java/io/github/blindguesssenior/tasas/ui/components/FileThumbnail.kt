@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -34,66 +33,63 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.util.MimeUtils
+import io.github.blindguesssenior.tasas.util.ThumbnailDecodeCache
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import io.github.blindguesssenior.tasas.util.thumbnailLastModified
 import java.io.File
 
 internal object PdfThumbnailCache {
-    private val cache = object : LruCache<String, Bitmap>(24 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int =
-            (value.allocationByteCount / 1024).coerceAtLeast(1)
-    }
+    private val cache = ThumbnailDecodeCache(maxSizeKiB = 24 * 1024)
 
-    fun clearCache() {
-        cache.evictAll()
-    }
+    fun clearCache() = cache.clear()
 
-    fun get(filePath: String, lastModified: Long = 0L): Bitmap? =
-        cache.get("$filePath@$lastModified")
+    fun get(
+        filePath: String,
+        lastModified: Long = 0L,
+        maxWidthPx: Int = 360,
+        maxHeightPx: Int = 480
+    ): Bitmap? = cache.get(cacheKey(File(filePath), lastModified, maxWidthPx, maxHeightPx))
 
     suspend fun renderFirstPage(
         filePath: String,
         lastModified: Long = 0L,
         maxWidthPx: Int = 360,
         maxHeightPx: Int = 480
-    ): Bitmap? =
-        withContext(Dispatchers.IO) {
-            val file = File(filePath)
-            val effectiveMod = if (lastModified > 0L) lastModified else file.lastModified()
-            val key = "$filePath@$effectiveMod"
-            cache.get(key)?.let { return@withContext it }
-            if (!file.exists() || !file.isFile) return@withContext null
-            runCatching {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                    PdfRenderer(pfd).use { renderer ->
-                        if (renderer.pageCount <= 0) return@runCatching null
-                        renderer.openPage(0).use { page ->
-                            val scale = minOf(
-                                maxWidthPx.toFloat() / page.width.coerceAtLeast(1),
-                                maxHeightPx.toFloat() / page.height.coerceAtLeast(1)
-                            )
-                            val width = (page.width * scale).toInt().coerceAtLeast(1)
-                            val height = (page.height * scale).toInt().coerceAtLeast(1)
-                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                            bitmap.eraseColor(AndroidColor.WHITE)
-                            page.render(
-                                bitmap,
-                                null,
-                                null,
-                                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-                            )
-                            cache.put(key, bitmap)
-                            bitmap
-                        }
+    ): Bitmap? {
+        val file = File(filePath)
+        val key = cacheKey(file, lastModified, maxWidthPx, maxHeightPx)
+        return cache.getOrDecode(key) {
+            if (!file.isFile) return@getOrDecode null
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (renderer.pageCount <= 0) return@getOrDecode null
+                    renderer.openPage(0).use { page ->
+                        val scale = minOf(
+                            maxWidthPx.toFloat() / page.width.coerceAtLeast(1),
+                            maxHeightPx.toFloat() / page.height.coerceAtLeast(1)
+                        )
+                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(AndroidColor.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
                     }
                 }
-            }.getOrNull()
+            }
         }
+    }
+
+    private fun cacheKey(file: File, lastModified: Long, width: Int, height: Int): String =
+        "${file.path}@${thumbnailLastModified(file, lastModified)}@${width}x$height"
 }
 
 @Composable
@@ -116,15 +112,22 @@ fun FileThumbnail(
             isMissing -> {
                 Icon(
                     imageVector = Icons.Default.BrokenImage,
-                    contentDescription = "Missing file",
+                    contentDescription = stringResource(R.string.file_missing_suffix),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(28.dp)
                 )
             }
 
             MimeUtils.isImage(mimeType) -> {
+                val context = LocalContext.current
+                val request = remember(context, filePath, lastModified) {
+                    ImageRequest.Builder(context)
+                        .data(File(filePath))
+                        .memoryCacheKey("$filePath@$lastModified")
+                        .build()
+                }
                 AsyncImage(
-                    model = File(filePath),
+                    model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

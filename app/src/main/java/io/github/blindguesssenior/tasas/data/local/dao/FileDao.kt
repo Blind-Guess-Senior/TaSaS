@@ -67,6 +67,13 @@ data class GlobalFileRow(
     val workspaceAddedAt: Long
 )
 
+data class FileTagSortOrder(
+    @ColumnInfo(name = "file_id")
+    val fileId: Long,
+    @ColumnInfo(name = "max_sort_order")
+    val maxSortOrder: Int
+)
+
 @Dao
 interface FileDao {
 
@@ -153,45 +160,13 @@ interface FileDao {
 
     @Query(
         """
-        SELECT wf.file_id
-        FROM workspace_files wf
-        INNER JOIN workspace_file_tags wft
-            ON wft.workspace_id = wf.workspace_id AND wft.file_id = wf.file_id
-        WHERE wf.workspace_id = :workspaceId AND wft.tag_id IN (:tagIds)
-        GROUP BY wf.file_id
-        HAVING COUNT(DISTINCT wft.tag_id) = :tagCount
+        SELECT file_id, MAX(sort_order) AS max_sort_order
+        FROM workspace_file_tags
+        WHERE workspace_id = :workspaceId
+        GROUP BY file_id
         """
     )
-    suspend fun getFileIdsMatchingAllTags(
-        workspaceId: Long,
-        tagIds: List<Long>,
-        tagCount: Int
-    ): List<Long>
-
-    @Query(
-        """
-        SELECT DISTINCT wf.file_id
-        FROM workspace_files wf
-        INNER JOIN workspace_file_tags wft
-            ON wft.workspace_id = wf.workspace_id AND wft.file_id = wf.file_id
-        WHERE wf.workspace_id = :workspaceId AND wft.tag_id IN (:tagIds)
-        """
-    )
-    suspend fun getFileIdsMatchingAnyTag(
-        workspaceId: Long,
-        tagIds: List<Long>
-    ): List<Long>
-
-    @Query(
-        """
-        SELECT wf.file_id
-        FROM workspace_files wf
-        LEFT JOIN workspace_file_tags wft
-            ON wft.workspace_id = wf.workspace_id AND wft.file_id = wf.file_id
-        WHERE wf.workspace_id = :workspaceId AND wft.tag_id IS NULL
-        """
-    )
-    suspend fun getUntaggedFileIds(workspaceId: Long): List<Long>
+    suspend fun getMaxTagSortOrders(workspaceId: Long): List<FileTagSortOrder>
 
     @Query("SELECT * FROM managed_files WHERE file_path = :filePath LIMIT 1")
     suspend fun findByPath(filePath: String): ManagedFileEntity?

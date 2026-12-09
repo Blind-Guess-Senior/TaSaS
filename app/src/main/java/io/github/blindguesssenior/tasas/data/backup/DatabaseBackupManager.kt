@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.local.DatabaseCoordinator
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.util.LocalizedMessageException
 import kotlinx.coroutines.Dispatchers
@@ -18,12 +19,27 @@ import java.io.File
  * Uses SQLite's native `VACUUM INTO` so backups are consistent single-file `.db` snapshots
  * even while WAL mode is active.
  */
-class DatabaseBackupManager(
+class DatabaseBackupManager private constructor(
     private val context: Context,
     private val databaseProvider: () -> TaSaSDatabase,
-    private val onDatabaseReplaced: () -> Unit
+    private val onDatabaseReplaced: () -> Unit,
+    private val coordinator: DatabaseCoordinator?
 ) {
+    constructor(
+        context: Context,
+        databaseProvider: () -> TaSaSDatabase,
+        onDatabaseReplaced: () -> Unit
+    ) : this(context, databaseProvider, onDatabaseReplaced, null)
+
+    constructor(context: Context, coordinator: DatabaseCoordinator) :
+        this(context, { coordinator.database }, coordinator::replaceDatabase, coordinator)
+
     private val lock = Mutex()
+
+    private suspend fun <T> withBackupAccess(block: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            if (coordinator != null) coordinator.withExclusiveAccess(block) else lock.withLock { block() }
+        }
 
     // Core tables common to all supported schema versions (v1..v3).
     private val requiredTables = setOf(
@@ -34,8 +50,8 @@ class DatabaseBackupManager(
         "workspace_file_tags"
     )
 
-    suspend fun exportBackup(destinationUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        lock.withLock {
+    suspend fun exportBackup(destinationUri: Uri): Result<Unit> =
+        withBackupAccess {
             runCatching {
                 val tempFile = File(context.cacheDir, "tasas_backup_${System.currentTimeMillis()}.db")
                 try {
@@ -54,10 +70,9 @@ class DatabaseBackupManager(
                 }
             }
         }
-    }
 
-    suspend fun restoreBackup(sourceUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        lock.withLock {
+    suspend fun restoreBackup(sourceUri: Uri): Result<Unit> =
+        withBackupAccess {
             runCatching {
                 val ts = System.currentTimeMillis()
                 val tempFile = File(context.cacheDir, "tasas_restore_$ts.db")
@@ -76,14 +91,9 @@ class DatabaseBackupManager(
                     val shmFile = File("${dbFile.absolutePath}-shm")
 
                     // Snapshot current database via VACUUM INTO before closing so rollback is complete even in WAL mode.
-                    val hasRollback = runCatching {
-                        if (rollbackFile.exists()) rollbackFile.delete()
-                        databaseProvider().openHelper.writableDatabase
-                            .execSQL("VACUUM INTO ?", arrayOf(rollbackFile.absolutePath))
-                        rollbackFile.exists() && rollbackFile.length() > 0L
-                    }.getOrDefault(false)
-
                     val currentDb = databaseProvider()
+                    currentDb.openHelper.writableDatabase
+                        .execSQL("VACUUM INTO ?", arrayOf(rollbackFile.absolutePath))
                     currentDb.close()
 
                     try {
@@ -97,14 +107,12 @@ class DatabaseBackupManager(
                         databaseProvider().openHelper.writableDatabase
                     } catch (e: Throwable) {
                         runCatching { databaseProvider().close() }
-                        if (hasRollback && rollbackFile.exists()) {
-                            runCatching {
-                                walFile.delete()
-                                shmFile.delete()
-                                rollbackFile.copyTo(dbFile, overwrite = true)
-                                onDatabaseReplaced()
-                            }
-                        }
+                        runCatching {
+                            walFile.delete()
+                            shmFile.delete()
+                            rollbackFile.copyTo(dbFile, overwrite = true)
+                            onDatabaseReplaced()
+                        }.onFailure { e.addSuppressed(it) }
                         throw e
                     }
                     Unit
@@ -114,7 +122,6 @@ class DatabaseBackupManager(
                 }
             }
         }
-    }
 
     internal fun validateSqliteBackup(file: File) {
         if (!file.exists() || file.length() < 100) {

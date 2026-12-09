@@ -4,37 +4,42 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
 import io.github.blindguesssenior.tasas.data.backup.DatabaseBackupManager
+import io.github.blindguesssenior.tasas.data.local.DatabaseCoordinator
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.preferences.UserPreferencesRepository
 import io.github.blindguesssenior.tasas.data.repository.TaSaSRepository
+import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
 import io.github.blindguesssenior.tasas.ui.components.PdfThumbnailCache
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
 
 class AppContainer(val appContext: Context) {
-    @Volatile
-    private var _database: TaSaSDatabase = TaSaSDatabase.create(appContext)
+    private val coordinator = DatabaseCoordinator(dbFactory = { TaSaSDatabase.create(appContext) })
 
-    private val _dbGeneration = MutableStateFlow(0)
-    val dbGeneration: StateFlow<Int> = _dbGeneration.asStateFlow()
+    val dbGeneration: StateFlow<Int> = coordinator.generation
 
     val database: TaSaSDatabase
-        get() = _database
+        get() = coordinator.database
 
     val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(appContext)
 
-    val repository: TaSaSRepository = TaSaSRepository(dbProvider = { _database })
+    val repository: TaSaSRepository = TaSaSRepository(coordinator)
+    val backupManager: DatabaseBackupManager = DatabaseBackupManager(appContext, coordinator)
+    internal val watchedFolderSyncMutex = Mutex()
 
-    val backupManager: DatabaseBackupManager = DatabaseBackupManager(
-        context = appContext,
-        databaseProvider = { _database },
-        onDatabaseReplaced = {
-            _database = TaSaSDatabase.create(appContext)
-            _dbGeneration.value = _dbGeneration.value + 1
+    internal fun observeActiveWorkspace(
+        workspaces: Flow<List<WorkspaceItem>> = repository.observeWorkspaces()
+    ): Flow<WorkspaceItem?> {
+        val preferredId = preferencesRepository.preferences.map { it.activeWorkspaceId }.distinctUntilChanged()
+        return combine(workspaces, preferredId) { list, id ->
+            list.firstOrNull { it.id == id } ?: list.firstOrNull()
         }
-    )
+    }
 }
 
 class TaSaSApplication : Application() {

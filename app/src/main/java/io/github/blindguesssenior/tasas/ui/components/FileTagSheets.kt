@@ -2,9 +2,7 @@ package io.github.blindguesssenior.tasas.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,28 +14,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MovieFilter
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -49,7 +39,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -57,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,129 +59,12 @@ import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
 import io.github.blindguesssenior.tasas.data.repository.FileItem
 import io.github.blindguesssenior.tasas.data.repository.TagItem
-import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 import io.github.blindguesssenior.tasas.util.MimeUtils
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun WorkspaceSheet(
-    workspaces: List<WorkspaceItem>,
-    activeWorkspaceId: Long?,
-    onDismiss: () -> Unit,
-    onSelect: (Long) -> Unit,
-    onCreate: (String) -> Unit,
-    onRename: (Long, String) -> Unit,
-    onDelete: (Long) -> Unit
-) {
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var renamingWorkspace by remember { mutableStateOf<WorkspaceItem?>(null) }
-    var deletingWorkspace by remember { mutableStateOf<WorkspaceItem?>(null) }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.workspace_sheet_title), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { showCreateDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.action_new))
-                }
-            }
-            HorizontalDivider()
-            LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                items(workspaces, key = { it.id }) { ws ->
-                    val isActive = ws.id == activeWorkspaceId
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(ws.name) },
-                        supportingContent = { Text(stringResource(R.string.workspace_file_count, ws.fileCount)) },
-                        leadingContent = {
-                            if (isActive) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        },
-                        trailingContent = {
-                            Row {
-                                IconButton(onClick = { renamingWorkspace = ws }) {
-                                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_rename))
-                                }
-                                if (workspaces.size > 1) {
-                                    IconButton(onClick = { deletingWorkspace = ws }) {
-                                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.clickable {
-                            onSelect(ws.id)
-                            onDismiss()
-                        }
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-
-    if (showCreateDialog) {
-        TextInputDialog(
-            title = stringResource(R.string.workspace_new_title),
-            label = stringResource(R.string.workspace_name_label),
-            initialValue = "",
-            onDismiss = { showCreateDialog = false },
-            onConfirm = {
-                onCreate(it)
-                showCreateDialog = false
-            }
-        )
-    }
-
-    renamingWorkspace?.let { ws ->
-        TextInputDialog(
-            title = stringResource(R.string.workspace_rename_title),
-            label = stringResource(R.string.workspace_new_name_label),
-            initialValue = ws.name,
-            onDismiss = { renamingWorkspace = null },
-            onConfirm = {
-                onRename(ws.id, it)
-                renamingWorkspace = null
-            }
-        )
-    }
-
-    deletingWorkspace?.let { ws ->
-        AlertDialog(
-            onDismissRequest = { deletingWorkspace = null },
-            title = { Text(stringResource(R.string.workspace_delete_title, ws.name)) },
-            text = { Text(stringResource(R.string.workspace_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDelete(ws.id)
-                    deletingWorkspace = null
-                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingWorkspace = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-}
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -202,7 +75,7 @@ fun SingleFileTagSheet(
     wallpaperTagColors: Boolean,
     showColorGroupNames: Boolean,
     onDismiss: () -> Unit,
-    onCreateOrAttachTag: (String, Int?, Long?, (Long) -> Unit) -> Unit,
+    onCreateOrAttachTag: (String, Int?, Long?, (Long?) -> Unit) -> Unit,
     onCommitChanges: (List<Long>, Map<Long, Long?>) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -230,16 +103,11 @@ fun SingleFileTagSheet(
         selectedIds.mapNotNull { tagLookup[it] }
     }
 
-    val visibleTags = remember(workspaceTags, activeGroupFilterId, newTagName) {
-        val q = newTagName.trim()
-        workspaceTags.filter { tag ->
-            val matchesGroup = activeGroupFilterId == null || tag.colorGroupId == activeGroupFilterId
-            val matchesQuery = q.isEmpty() || tag.name.contains(q, ignoreCase = true)
-            matchesGroup && matchesQuery
-        }
-    }
+    val visibleTags = rememberVisibleTags(workspaceTags, activeGroupFilterId, newTagName)
+    val scope = rememberCoroutineScope()
+    val creations = remember(scope) { PendingTagCreations(scope) }
 
-    fun commitAndDismiss() {
+    fun commitAndDismiss() = creations.commit {
         val deduped = selectedIds.distinct()
         if (deduped != initialIds || draftTimestamps != initialTimestamps) {
             onCommitChanges(deduped, draftTimestamps)
@@ -249,7 +117,7 @@ fun SingleFileTagSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-        onDismissRequest = { commitAndDismiss() },
+        onDismissRequest = ::commitAndDismiss,
         sheetState = sheetState
     ) {
         Column(
@@ -269,48 +137,26 @@ fun SingleFileTagSheet(
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { commitAndDismiss() }) {
+                TextButton(onClick = ::commitAndDismiss, enabled = !creations.isCommitting) {
                     Text(stringResource(R.string.action_save))
                 }
             }
             Spacer(Modifier.height(8.dp))
 
-            val submitNewTag = {
-                val name = newTagName.trim()
-                if (name.isNotEmpty()) {
+            TagSheetSearchAndCreateBar(
+                query = newTagName,
+                enabled = !creations.isCommitting,
+                onQueryChange = { newTagName = it },
+                onCreate = { name ->
                     val targetGroup = activeGroupFilterId?.let { groupsById[it] }
-                    onCreateOrAttachTag(
-                        name,
-                        targetGroup?.colorArgb,
-                        targetGroup?.id
+                    creations.create(
+                        start = { onCreateOrAttachTag(name, targetGroup?.colorArgb, targetGroup?.id, it) }
                     ) { tagId ->
                         selectedIds = (selectedIds + tagId).distinct()
                     }
                     newTagName = ""
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = newTagName,
-                    onValueChange = { newTagName = it },
-                    label = { Text(stringResource(R.string.tag_input_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submitNewTag() }),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    enabled = newTagName.trim().isNotEmpty(),
-                    onClick = submitNewTag
-                ) {
-                    Text(stringResource(R.string.action_add))
-                }
-            }
+            )
 
             if (colorGroups.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -358,27 +204,12 @@ fun SingleFileTagSheet(
                     visibleTags.forEach { tag ->
                         val checked = tag.id in selectedIds
                         val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                        FilterChip(
+                        TagFilterChip(
+                            label = tag.name,
                             selected = checked,
+                            color = resolved,
                             onClick = {
-                                selectedIds = if (checked) {
-                                    selectedIds - tag.id
-                                } else {
-                                    (selectedIds + tag.id).distinct()
-                                }
-                            },
-                            label = { Text(tag.name) },
-                            leadingIcon = if (resolved != null) {
-                                {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(resolved)
-                                    )
-                                }
-                            } else {
-                                null
+                                selectedIds = if (checked) selectedIds - tag.id else selectedIds + tag.id
                             }
                         )
                     }
@@ -597,7 +428,7 @@ fun BatchTagSheet(
     wallpaperTagColors: Boolean,
     showColorGroupNames: Boolean,
     onDismiss: () -> Unit,
-    onCreateOrAttachTag: (String, Int?, Long?, (Long) -> Unit) -> Unit,
+    onCreateOrAttachTag: (String, Int?, Long?, (Long?) -> Unit) -> Unit,
     onCommitBatch: (Set<Long>, Set<Long>) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -607,16 +438,11 @@ fun BatchTagSheet(
     var tagsToAdd by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var tagsToRemove by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
-    val visibleTags = remember(workspaceTags, activeGroupFilterId, newTagName) {
-        val q = newTagName.trim()
-        workspaceTags.filter { tag ->
-            val matchesGroup = activeGroupFilterId == null || tag.colorGroupId == activeGroupFilterId
-            val matchesQuery = q.isEmpty() || tag.name.contains(q, ignoreCase = true)
-            matchesGroup && matchesQuery
-        }
-    }
+    val visibleTags = rememberVisibleTags(workspaceTags, activeGroupFilterId, newTagName)
+    val scope = rememberCoroutineScope()
+    val creations = remember(scope) { PendingTagCreations(scope) }
 
-    fun commitAndDismiss() {
+    fun commitAndDismiss() = creations.commit {
         if (tagsToAdd.isNotEmpty() || tagsToRemove.isNotEmpty()) {
             onCommitBatch(tagsToAdd, tagsToRemove)
         }
@@ -625,7 +451,7 @@ fun BatchTagSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-        onDismissRequest = { commitAndDismiss() },
+        onDismissRequest = ::commitAndDismiss,
         sheetState = sheetState
     ) {
         Column(
@@ -642,49 +468,27 @@ fun BatchTagSheet(
                     text = stringResource(R.string.batch_tag_title, selectedCount),
                     style = MaterialTheme.typography.titleMedium
                 )
-                TextButton(onClick = { commitAndDismiss() }) {
+                TextButton(onClick = ::commitAndDismiss, enabled = !creations.isCommitting) {
                     Text(stringResource(R.string.action_save))
                 }
             }
             Spacer(Modifier.height(8.dp))
 
-            val submitBatchTag = {
-                val name = newTagName.trim()
-                if (name.isNotEmpty()) {
+            TagSheetSearchAndCreateBar(
+                query = newTagName,
+                enabled = !creations.isCommitting,
+                onQueryChange = { newTagName = it },
+                onCreate = { name ->
                     val targetGroup = activeGroupFilterId?.let { groupsById[it] }
-                    onCreateOrAttachTag(
-                        name,
-                        targetGroup?.colorArgb,
-                        targetGroup?.id
+                    creations.create(
+                        start = { onCreateOrAttachTag(name, targetGroup?.colorArgb, targetGroup?.id, it) }
                     ) { tagId ->
                         tagsToAdd = tagsToAdd + tagId
                         tagsToRemove = tagsToRemove - tagId
                     }
                     newTagName = ""
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = newTagName,
-                    onValueChange = { newTagName = it },
-                    label = { Text(stringResource(R.string.tag_input_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submitBatchTag() }),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    enabled = newTagName.trim().isNotEmpty(),
-                    onClick = submitBatchTag
-                ) {
-                    Text(stringResource(R.string.action_add))
-                }
-            }
+            )
 
             if (colorGroups.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -719,7 +523,7 @@ fun BatchTagSheet(
             }
             HorizontalDivider()
 
-            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 items(visibleTags, key = { it.id }) { tag ->
                     val willAdd = tag.id in tagsToAdd
                     val willRemove = tag.id in tagsToRemove
@@ -775,197 +579,73 @@ fun BatchTagSheet(
     }
 }
 
+
 @Composable
-private fun ColorGroupFilterStrip(
-    colorGroups: List<ColorGroupItem>,
-    selectedGroupId: Long?,
-    wallpaperTagColors: Boolean,
-    showColorGroupNames: Boolean,
-    onToggleGroup: (Long) -> Unit
+private fun TagSheetSearchAndCreateBar(
+    query: String,
+    enabled: Boolean,
+    onQueryChange: (String) -> Unit,
+    onCreate: (String) -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+    val name = query.trim()
+    val canCreate = enabled && name.isNotEmpty()
+    val submit = { if (canCreate) onCreate(name) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Palette,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = stringResource(R.string.color_group_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                colorGroups.forEach { group ->
-                    val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
-                    val isSelected = selectedGroupId == group.id
-                    if (showColorGroupNames) {
-                        val label = group.name.ifBlank { TagColorResolver.toHex(groupColor) }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isSelected) {
-                                groupColor.copy(alpha = 0.22f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .border(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) groupColor else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(20.dp)
-                                )
-                                .clickable { onToggleGroup(group.id) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(groupColor)
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(groupColor)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            2.5.dp,
-                                            MaterialTheme.colorScheme.onSurface,
-                                            CircleShape
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { onToggleGroup(group.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            enabled = enabled,
+            label = { Text(stringResource(R.string.tag_input_label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.weight(1f)
+        )
+        Button(enabled = canCreate, onClick = submit) {
+            Text(stringResource(R.string.action_add))
         }
     }
 }
 
 @Composable
-fun AddToWorkspaceDialog(
-    workspaces: List<WorkspaceItem>,
-    activeWorkspaceId: Long?,
-    onDismiss: () -> Unit,
-    onTargetSelected: (Long) -> Unit
-) {
-    val candidates = workspaces.filter { it.id != activeWorkspaceId }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.add_to_workspace_title)) },
-        text = {
-            if (candidates.isEmpty()) {
-                Text(stringResource(R.string.add_to_workspace_empty))
-            } else {
-                Column {
-                    candidates.forEach { ws ->
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text(ws.name) },
-                            supportingContent = { Text(stringResource(R.string.workspace_file_count, ws.fileCount)) },
-                            modifier = Modifier.clickable {
-                                onTargetSelected(ws.id)
-                                onDismiss()
-                            }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+private fun rememberVisibleTags(tags: List<TagItem>, groupId: Long?, query: String): List<TagItem> =
+    remember(tags, groupId, query) {
+        val name = query.trim()
+        tags.filter { tag ->
+            (groupId == null || tag.colorGroupId == groupId) && tag.name.contains(name, ignoreCase = true)
         }
-    )
-}
+    }
 
-@Composable
-private fun TextInputDialog(
-    title: String,
-    label: String,
-    initialValue: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var text by remember { mutableStateOf(initialValue) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(label) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = text.trim().isNotEmpty(),
-                onClick = { onConfirm(text.trim()) }
-            ) { Text(stringResource(R.string.action_confirm)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+private class PendingTagCreations(private val scope: CoroutineScope) {
+    private val pending = mutableSetOf<CompletableDeferred<Unit>>()
+    var isCommitting by mutableStateOf(false)
+        private set
+
+    fun create(start: ((Long?) -> Unit) -> Unit, onCreated: (Long) -> Unit) {
+        if (isCommitting) return
+        val completion = CompletableDeferred<Unit>()
+        pending += completion
+        start { tagId ->
+            try {
+                if (tagId != null) onCreated(tagId)
+            } finally {
+                pending -= completion
+                completion.complete(Unit)
+            }
         }
-    )
+    }
+
+    fun commit(onReady: () -> Unit) {
+        if (isCommitting) return
+        isCommitting = true
+        val outstanding = pending.toList()
+        scope.launch {
+            outstanding.awaitAll()
+            onReady()
+        }
+    }
 }
