@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.blindguesssenior.tasas"
         minSdk = 30
         targetSdk = 35
-        versionCode = System.getenv("TASAS_VERSION_CODE")?.toIntOrNull() ?: 4
-        versionName = System.getenv("TASAS_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.3.0"
+        versionCode = System.getenv("TASAS_VERSION_CODE")?.toIntOrNull() ?: 5
+        versionName = System.getenv("TASAS_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

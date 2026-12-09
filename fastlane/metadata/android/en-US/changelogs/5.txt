@@ -1,0 +1,6 @@
+v0.4.0:
+- Add PDF page tag binding with PdfPagePickerDialog, page thumbnails, and P.x badges (DB v4)
+- Track manually removed files per workspace so Folder Sync no longer re-imports them automatically
+- Default newly added watched folders to disabled so options can be configured before first sync
+- Verify exported database backups immediately after writing to the target destination
+- Add software MediaCodec fallback for 4K/HEVC/10-bit video thumbnails, avoid black intro frames, and harden VideoFramePickerDialog against stalled playback
