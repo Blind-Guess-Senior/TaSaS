@@ -1,0 +1,91 @@
+# TaSaS — Agent & Contributor Guide
+
+TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 3`, manual DI via `AppContainer`).
+
+Use this map to jump directly to the right files without scanning the whole repository. Keep this file updated whenever modules are added, split, or removed.
+
+---
+
+## 1. Non-Negotiable Product Invariants
+
+1. **Offline by design**: Never add `android.permission.INTERNET` or any network/telemetry dependency.
+2. **Zero disk mutation**: Never modify, rename, or move user files on storage. All tags, groups, and workspaces live solely in SQLite (`tasas.db`).
+3. **Strict workspace ownership (`v3`)**:
+   - `managed_files` can be linked to multiple workspaces via `workspace_files`.
+   - `tags`, `color_groups`, `watched_folders`, and `auto_tag_rules` belong strictly to a single `workspace_id`.
+   - Cross-workspace search deduplicates tag chips by normalized lowercase `tag.name` (`Locale.ROOT`), never by single-workspace `tag.id`.
+4. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `3` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `TaSaSDatabaseMigrationTest.kt`.
+
+---
+
+## 2. Repository & Module Map
+
+Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
+
+### App Shell & Navigation
+- `TaSaSApplication.kt` — Manual `AppContainer` (DI root), shared `DatabaseCoordinator`, active-workspace helper, folder-sync `Mutex`, and `onTrimMemory` cache eviction.
+- `MainActivity.kt` — Single-Activity `NavHost`, storage permission gate, `ON_RESUME` foreground sync/refresh hook, and shared snackbar host.
+
+### Persistence (`data/local/`)
+- `TaSaSDatabase.kt` — Room database (`v3`), migrations `1 -> 2 -> 3`, WAL mode.
+- `DatabaseCoordinator.kt` — Restore-safe `observe { db -> Flow }`, shared/exclusive read-write lock (`withSharedAccess` / `withExclusiveAccess`), and `replaceDatabase()` hot-swap.
+- `dao/` — `WorkspaceDao.kt`, `ColorGroupDao.kt`, `TagDao.kt`, `FileDao.kt`, `AutomationDao.kt`.
+- `entity/` — `WorkspaceEntity.kt`, `ManagedFileEntity.kt`, `WorkspaceFileEntity.kt`, `TagEntity.kt`, `WorkspaceFileTagEntity.kt`, `ColorGroupEntity.kt`, `WatchedFolderEntity.kt`, `AutoTagRuleEntity.kt`.
+
+### Data & Domain (`data/`)
+- `repository/TaSaSRepository.kt` — Thin public facade delegating to 4 internal stores:
+  - `WorkspaceStore.kt` — Workspace CRUD and default workspace bootstrap.
+  - `TagAndColorStore.kt` — Workspace-scoped tags, 5 built-in + custom color groups, color-sync invariants.
+  - `FileLibraryStore.kt` — Reactive file/tag projections, bulk import, tag assignment/reorder/video-timestamp writes, broken-link recovery.
+  - `AutomationStore.kt` — Watched folder CRUD/incremental sync and auto-tag rule CRUD/retroactive apply.
+- `repository/TaSaSModels.kt` — Immutable UI/domain models (`FileItem`, `TagItem`, `WorkspaceItem`, `ColorGroupItem`, `UserPreferences`, `TagColorPalette`).
+- `repository/FileExistenceTracker.kt` — Thread-safe `File.exists()` cache decoupled from reactive Room emissions; refreshed on app resume, import, relink, recovery, and backup restore.
+- `repository/TagSorting.kt` — Pure-Kotlin tag sorting (`NAME_ASC`, `COLOR`, `CREATED_DESC`, `UPDATED_DESC`) and `colorBucketKey`. Zero Compose imports.
+- `repository/SearchQueryParser.kt` — Pure-Kotlin `#tag` + filename query parser.
+- `automation/AutoTagEngine.kt` — Pure-Kotlin GUI rule & declarative DSL tokenizer/parser/evaluator (supports regex & `$1` capture groups).
+- `fingerprint/FileFingerprint.kt` — Size + 3×64 KiB SHA-256 partial-hash fingerprinting and directory move/rename recovery.
+- `backup/DatabaseBackupManager.kt` — Atomic `VACUUM INTO` export and pre-validated restore coordinated via `DatabaseCoordinator`.
+- `preferences/UserPreferencesRepository.kt` — Jetpack DataStore preferences.
+
+### ViewModels (`ui/viewmodel/`)
+- `MainViewModel.kt` — App preferences, active workspace, `LibraryUiState`, `LibraryAction` dispatch, resume sync, backup/restore.
+- `SearchViewModel.kt` — Route-scoped to `Routes.SEARCH`; owns `SearchState`, cross-workspace deduplicated tag chips, and `searchHits` (filtered on `Dispatchers.Default`).
+- `AutomationViewModel.kt` — Shared across `WatchedFoldersScreen` and `AutoTagScreen`; owns watched folders, auto-tag rules, manual sync, and retroactive apply.
+
+### Screens (`ui/screens/`)
+- `LibraryScreen.kt` + `LibraryContract.kt` — Main file library; all mutations route through `LibraryAction` and navigation through `LibraryNavTarget`.
+- `SearchScreen.kt` — Unified `#tag` + filename + color-group search.
+- `FilePickerScreen.kt` — In-app storage picker for import, watched folders, recovery scan, and relink.
+- `WatchedFoldersScreen.kt`, `AutoTagScreen.kt`, `SettingsScreen.kt`, `PermissionScreen.kt`.
+
+### Shared UI Components, Theme & Utils
+- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`), `FileTagSheets.kt` (`SingleFileTagSheet`, `BatchTagSheet`), `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `HsvColorPicker.kt`.
+- `ui/theme/` — `Theme.kt`, `TagColorResolver.kt` (Compose `Color`/`ColorScheme` resolution for the 5 built-in wallpaper slots + custom colors).
+- `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `VideoFrameLoader.kt`, `FileActions.kt`, `LocalizedMessageException.kt`.
+
+---
+
+## 3. Anti-Bloat & Maintainability Guardrails
+
+- **Keep it pragmatic (no enterprise ceremony)**: Do NOT add Hilt/Dagger, single-implementation interfaces (`FooRepository` + `FooRepositoryImpl`), or pass-through `UseCase` classes.
+- **No defensive bloat or over-testing**: Avoid speculative `try/catch` error swallowing or trivial getter/setter/mock-heavy tests. Prefer focused pure-JVM tests or Robolectric + real in-memory Room tests for behavioral invariants.
+- **File size & parameter budgets**:
+  - Keep individual Kotlin files under ~500–650 lines. Split by cohesive feature/widget rather than creating grab-bag files.
+  - Add new Library interactions to `LibraryContract.kt` (`LibraryAction` / `LibraryNavTarget`) instead of expanding `LibraryScreen` parameters.
+- **Hot-path safety & performance**:
+  - Never call uncached `File.exists()` inside Room `Flow` mappers—use `FileExistenceTracker`.
+  - Always access Room streams via `DatabaseCoordinator.observe` and coordinate DB-closing operations via `DatabaseCoordinator.withExclusiveAccess`.
+  - Keep filtering/sorting off the Main thread (`.flowOn(Dispatchers.Default)`).
+- **i18n parity**: Keep `app/src/main/res/values/strings.xml` and `app/src/main/res/values-zh-rCN/strings.xml` 1:1 key-aligned.
+
+---
+
+## 4. Build & Verification
+
+Run full unit tests and debug APK assembly:
+
+```bash
+nix develop --command gradle testDebugUnitTest assembleDebug --no-daemon
+```
+
+Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`).
