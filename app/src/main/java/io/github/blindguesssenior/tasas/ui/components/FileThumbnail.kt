@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material3.Icon
@@ -35,13 +36,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import io.github.blindguesssenior.tasas.util.ThumbnailDecodeCache
+import io.github.blindguesssenior.tasas.util.ThumbnailDiskCache
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import io.github.blindguesssenior.tasas.util.thumbnailLastModified
 import kotlinx.coroutines.Dispatchers
@@ -117,7 +122,10 @@ fun FileThumbnail(
     modifier: Modifier = Modifier,
     videoFrameTimestampMs: Long? = null,
     pdfPageIndex: Int? = null,
-    lastModified: Long = 0L
+    lastModified: Long = 0L,
+    folderChildRelativePath: String? = null,
+    disableDiskCache: Boolean = ThumbnailDiskCache.policy == ThumbnailCachePolicy.DISABLED,
+    showVideoOverlay: Boolean = true
 ) {
     val shape = RoundedCornerShape(10.dp)
     Box(
@@ -136,12 +144,17 @@ fun FileThumbnail(
                 )
             }
 
+            MimeUtils.isDirectory(mimeType) -> {
+                FolderThumbnail(filePath, folderChildRelativePath, disableDiskCache)
+            }
+
             MimeUtils.isImage(mimeType) -> {
                 val context = LocalContext.current
-                val request = remember(context, filePath, lastModified) {
+                val request = remember(context, filePath, lastModified, disableDiskCache) {
                     ImageRequest.Builder(context)
                         .data(File(filePath))
                         .memoryCacheKey("$filePath@$lastModified")
+                        .diskCachePolicy(if (disableDiskCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
                         .build()
                 }
                 AsyncImage(
@@ -180,20 +193,22 @@ fun FileThumbnail(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (bmp != null) 0.18f else 0f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayCircleOutline,
-                        contentDescription = "Video",
-                        tint = if (bmp != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp)
-                    )
+                if (showVideoOverlay || bmp == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = if (bmp != null) 0.18f else 0f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayCircleOutline,
+                            contentDescription = "Video",
+                            tint = if (bmp != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
-                if (videoFrameTimestampMs != null) {
+                if (videoFrameTimestampMs != null && showVideoOverlay) {
                     Text(
                         text = MimeUtils.formatTimestamp(videoFrameTimestampMs),
                         color = Color.White,
@@ -275,6 +290,65 @@ fun FileThumbnail(
                     modifier = Modifier.size(28.dp)
                 )
             }
+        }
+    }
+}
+
+
+private data class FolderPreview(
+    val file: File,
+    val displayName: String,
+    val mimeType: String,
+    val lastModified: Long
+)
+
+@Composable
+private fun FolderThumbnail(folderPath: String, relativePath: String?, disableDiskCache: Boolean) {
+    var preview by remember(folderPath, relativePath) { mutableStateOf<FolderPreview?>(null) }
+    LaunchedEffect(folderPath, relativePath) {
+        if (relativePath != null) {
+            preview = withContext(Dispatchers.IO) {
+                val child = resolveFolderDescendant(File(folderPath), relativePath)
+                    ?.takeIf { it.isFile } ?: return@withContext null
+                FolderPreview(child, File(relativePath).name, MimeUtils.detectMimeType(child), child.lastModified())
+            }
+        }
+    }
+
+    val child = preview
+    if (child == null) {
+        Icon(
+            Icons.Default.Folder,
+            contentDescription = stringResource(R.string.item_type_folder),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(28.dp)
+        )
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            FileThumbnail(
+                filePath = child.file.path,
+                mimeType = child.mimeType,
+                isMissing = false,
+                lastModified = child.lastModified,
+                disableDiskCache = disableDiskCache,
+                modifier = Modifier.fillMaxSize()
+            )
+            val badge = Modifier.padding(3.dp).clip(RoundedCornerShape(4.dp))
+                .background(Color.Black.copy(alpha = 0.72f))
+            Icon(
+                Icons.Default.Folder,
+                contentDescription = stringResource(R.string.item_type_folder),
+                tint = Color.White,
+                modifier = badge.align(Alignment.TopStart).padding(2.dp).size(12.dp)
+            )
+            Text(
+                text = child.displayName,
+                color = Color.White,
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = badge.align(Alignment.BottomEnd).padding(horizontal = 3.dp)
+            )
         }
     }
 }

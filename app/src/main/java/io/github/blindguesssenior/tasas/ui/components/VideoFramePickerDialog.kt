@@ -85,6 +85,9 @@ fun VideoFramePickerDialog(
     var isPlaying by remember(filePath) { mutableStateOf(false) }
     var hasRenderedFrame by remember(filePath) { mutableStateOf(false) }
     var playerFailed by remember(filePath) { mutableStateOf(false) }
+    var initialPreview by remember(filePath, initialTimestampMs, lastModified) {
+        mutableStateOf(initialTimestampMs?.let { VideoFrameLoader.getCached(filePath, it, lastModified = lastModified) })
+    }
     var fallbackBitmap by remember(filePath) { mutableStateOf<Bitmap?>(null) }
     var fallbackDone by remember(filePath) { mutableStateOf(false) }
     var fallbackInitialized by remember(filePath) { mutableStateOf(false) }
@@ -217,6 +220,17 @@ fun VideoFramePickerDialog(
     }
 
     // One-shot initialization when entering VideoFrameLoader fallback mode
+    LaunchedEffect(filePath, initialTimestampMs, lastModified, hasRenderedFrame, playerFailed) {
+        if (initialTimestampMs != null && initialPreview == null && !hasRenderedFrame && !playerFailed) {
+            initialPreview = VideoFrameLoader.loadFrame(
+                filePath = filePath,
+                timestampMs = initialTimestampMs,
+                lastModified = lastModified,
+                useCache = true
+            )
+        }
+    }
+
     LaunchedEffect(playerFailed, filePath) {
         if (!playerFailed) return@LaunchedEffect
         if (durationMs <= 0L) {
@@ -242,7 +256,7 @@ fun VideoFramePickerDialog(
             maxWidth = 640,
             maxHeight = 360,
             lastModified = lastModified,
-            useCache = false,
+            useCache = !isDraggingSlider,
             fastSync = isDraggingSlider
         )
         if (bmp != null) fallbackBitmap = bmp
@@ -413,10 +427,20 @@ fun VideoFramePickerDialog(
                             modifier = Modifier.fillMaxSize()
                         )
                         if (!hasRenderedFrame) {
-                            CircularProgressIndicator()
+                            val preview = initialPreview
+                            if (preview != null) {
+                                Image(
+                                    bitmap = preview.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                            }
                         }
                     } else {
-                        val bmp = fallbackBitmap
+                        val bmp = fallbackBitmap ?: initialPreview
                         if (bmp != null) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),

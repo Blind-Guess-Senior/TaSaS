@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,6 +61,7 @@ import java.util.Locale
 enum class PickerMode {
     IMPORT_FILES,
     RELINK_SINGLE_FILE,
+    RELINK_SINGLE_DIRECTORY,
     PICK_DIRECTORY_FOR_RECOVERY,
     PICK_DIRECTORY_FOR_WATCH
 }
@@ -79,12 +81,14 @@ private data class PickerEntry(
 fun FilePickerScreen(
     mode: PickerMode,
     onNavigateBack: () -> Unit,
-    onFilesPicked: (List<File>) -> Unit,
+    onFilesPicked: (List<File>, Boolean) -> Unit = { _, _ -> },
     onDirectoryPicked: (File) -> Unit = {}
 ) {
     val rootStorage = remember { Environment.getExternalStorageDirectory() }
     var currentDir by remember { mutableStateOf(rootStorage) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedDirPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val showFiles = mode == PickerMode.IMPORT_FILES || mode == PickerMode.RELINK_SINGLE_FILE
     var entries by remember { mutableStateOf<List<PickerEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var quickDirs by remember { mutableStateOf<List<Pair<String, File>>>(emptyList()) }
@@ -123,6 +127,19 @@ fun FilePickerScreen(
         }
     }
 
+    fun toggleSelection(entry: PickerEntry, checked: Boolean) {
+        val path = entry.absolutePath
+        selectedPaths = if (checked) selectedPaths + path else selectedPaths - path
+        if (entry.isDirectory) {
+            selectedDirPaths = if (checked) selectedDirPaths + path else selectedDirPaths - path
+        }
+    }
+
+    fun importSelection(importFoldersAsUnits: Boolean) {
+        onFilesPicked(selectedPaths.map(::File), importFoldersAsUnits)
+        onNavigateBack()
+    }
+
     LaunchedEffect(currentDir) {
         isLoading = true
         entries = withContext(Dispatchers.IO) {
@@ -141,7 +158,7 @@ fun FilePickerScreen(
                         mimeType = ""
                     )
                 }
-            val files = children.filter { it.isFile }
+            val files = if (!showFiles) emptyList() else children.filter { it.isFile }
                 .sortedBy { it.name.lowercase(Locale.ROOT) }
                 .map { file ->
                     PickerEntry(
@@ -162,7 +179,7 @@ fun FilePickerScreen(
     val title = stringResource(
         when (mode) {
             PickerMode.IMPORT_FILES -> R.string.picker_title_import
-            PickerMode.RELINK_SINGLE_FILE -> R.string.picker_title_relink
+            PickerMode.RELINK_SINGLE_FILE, PickerMode.RELINK_SINGLE_DIRECTORY -> R.string.picker_title_relink
             PickerMode.PICK_DIRECTORY_FOR_RECOVERY -> R.string.picker_title_recovery
             PickerMode.PICK_DIRECTORY_FOR_WATCH -> R.string.picker_title_watch
         }
@@ -181,15 +198,13 @@ fun FilePickerScreen(
                     }
                 },
                 actions = {
-                    if (mode == PickerMode.IMPORT_FILES && entries.isNotEmpty()) {
+                    if (mode == PickerMode.IMPORT_FILES && !isLoading && entries.isNotEmpty()) {
                         IconButton(onClick = {
                             val allPaths = entries.map { it.absolutePath }.toSet()
                             val allSelected = allPaths.all { it in selectedPaths }
-                            selectedPaths = if (allSelected) {
-                                selectedPaths - allPaths
-                            } else {
-                                selectedPaths + allPaths
-                            }
+                            val dirPaths = entries.filter { it.isDirectory }.map { it.absolutePath }.toSet()
+                            selectedPaths = if (allSelected) selectedPaths - allPaths else selectedPaths + allPaths
+                            selectedDirPaths = if (allSelected) selectedDirPaths - dirPaths else selectedDirPaths + dirPaths
                         }) {
                             Icon(
                                 Icons.Default.SelectAll,
@@ -208,24 +223,29 @@ fun FilePickerScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(
-                                    onClick = {
-                                        onFilesPicked(selectedPaths.map { File(it) })
-                                        onNavigateBack()
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Default.Check, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.picker_import_count, selectedPaths.size))
+                                if (selectedDirPaths.isNotEmpty()) {
+                                    OutlinedButton(onClick = { importSelection(false) }, modifier = Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.picker_import_folder_files, selectedPaths.size))
+                                    }
+                                    Button(onClick = { importSelection(true) }, modifier = Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.picker_import_as_folders, selectedPaths.size))
+                                    }
+                                } else {
+                                    Button(onClick = { importSelection(false) }, modifier = Modifier.fillMaxWidth()) {
+                                        Icon(Icons.Default.Check, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.picker_import_count, selectedPaths.size))
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
+                PickerMode.RELINK_SINGLE_DIRECTORY,
                 PickerMode.PICK_DIRECTORY_FOR_RECOVERY,
                 PickerMode.PICK_DIRECTORY_FOR_WATCH -> {
                     Surface(tonalElevation = 3.dp) {
@@ -245,10 +265,10 @@ fun FilePickerScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     stringResource(
-                                        if (mode == PickerMode.PICK_DIRECTORY_FOR_WATCH) {
-                                            R.string.picker_watch_dir
-                                        } else {
-                                            R.string.picker_scan_dir
+                                        when (mode) {
+                                            PickerMode.RELINK_SINGLE_DIRECTORY -> R.string.picker_relink_dir
+                                            PickerMode.PICK_DIRECTORY_FOR_WATCH -> R.string.picker_watch_dir
+                                            else -> R.string.picker_scan_dir
                                         }
                                     )
                                 )
@@ -359,13 +379,7 @@ fun FilePickerScreen(
                                 {
                                     Checkbox(
                                         checked = isChecked,
-                                        onCheckedChange = { checked ->
-                                            selectedPaths = if (checked) {
-                                                selectedPaths + entry.absolutePath
-                                            } else {
-                                                selectedPaths - entry.absolutePath
-                                            }
-                                        }
+                                        onCheckedChange = { toggleSelection(entry, it) }
                                     )
                                 }
                             } else {
@@ -373,7 +387,7 @@ fun FilePickerScreen(
                             },
                             modifier = Modifier.clickable { currentDir = entry.file }
                         )
-                    } else if (mode != PickerMode.PICK_DIRECTORY_FOR_RECOVERY && mode != PickerMode.PICK_DIRECTORY_FOR_WATCH) {
+                    } else if (showFiles) {
                         val isChecked = entry.absolutePath in selectedPaths
                         ListItem(
                             headlineContent = {
@@ -398,13 +412,7 @@ fun FilePickerScreen(
                                 {
                                     Checkbox(
                                         checked = isChecked,
-                                        onCheckedChange = { checked ->
-                                            selectedPaths = if (checked) {
-                                                selectedPaths + entry.absolutePath
-                                            } else {
-                                                selectedPaths - entry.absolutePath
-                                            }
-                                        }
+                                        onCheckedChange = { toggleSelection(entry, it) }
                                     )
                                 }
                             } else {
@@ -413,18 +421,15 @@ fun FilePickerScreen(
                             modifier = Modifier.clickable {
                                 when (mode) {
                                     PickerMode.IMPORT_FILES -> {
-                                        selectedPaths = if (isChecked) {
-                                            selectedPaths - entry.absolutePath
-                                        } else {
-                                            selectedPaths + entry.absolutePath
-                                        }
+                                        toggleSelection(entry, !isChecked)
                                     }
 
                                     PickerMode.RELINK_SINGLE_FILE -> {
-                                        onFilesPicked(listOf(entry.file))
+                                        onFilesPicked(listOf(entry.file), false)
                                         onNavigateBack()
                                     }
 
+                                    PickerMode.RELINK_SINGLE_DIRECTORY,
                                     PickerMode.PICK_DIRECTORY_FOR_RECOVERY,
                                     PickerMode.PICK_DIRECTORY_FOR_WATCH -> Unit
                                 }

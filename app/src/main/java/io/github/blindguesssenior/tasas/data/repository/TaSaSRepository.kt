@@ -60,7 +60,8 @@ class TaSaSRepository(
     fun observeWorkspaceFiles(workspaceId: Long): Flow<List<FileItem>> = files.observeWorkspaceFiles(workspaceId)
     fun observeAllWorkspaceFiles(): Flow<List<GlobalSearchHit>> = files.observeAllWorkspaceFiles()
     suspend fun refreshFileExistence() = files.refreshFileExistence()
-    suspend fun importFiles(workspaceId: Long, files: List<File>): Int = this.files.importFiles(workspaceId, files)
+    suspend fun importFiles(workspaceId: Long, files: List<File>, importFoldersAsUnits: Boolean = false): Int =
+        this.files.importFiles(workspaceId, files, importFoldersAsUnits)
 
     suspend fun addFilesToWorkspace(targetWorkspaceId: Long, fileIds: Collection<Long>) =
         files.addFilesToWorkspace(targetWorkspaceId, fileIds)
@@ -73,8 +74,11 @@ class TaSaSRepository(
         fileId: Long,
         orderedTagIds: List<Long>,
         timestampsOverride: Map<Long, Long?>? = null,
-        pageIndicesOverride: Map<Long, Int?>? = null
-    ) = files.setFileTagsInWorkspace(workspaceId, fileId, orderedTagIds, timestampsOverride, pageIndicesOverride)
+        pageIndicesOverride: Map<Long, Int?>? = null,
+        childPathsOverride: Map<Long, String?>? = null
+    ) = files.setFileTagsInWorkspace(
+        workspaceId, fileId, orderedTagIds, timestampsOverride, pageIndicesOverride, childPathsOverride
+    )
 
     suspend fun batchApplyTagChanges(
         workspaceId: Long,
@@ -89,6 +93,9 @@ class TaSaSRepository(
     suspend fun setFileTagPageIndex(workspaceId: Long, fileId: Long, tagId: Long, pageIndex: Int?) =
         files.setFileTagPageIndex(workspaceId, fileId, tagId, pageIndex)
 
+    suspend fun setFileTagChildPath(workspaceId: Long, fileId: Long, tagId: Long, childPath: String?) =
+        files.setFileTagChildPath(workspaceId, fileId, tagId, childPath)
+
     suspend fun relinkFile(fileId: Long, newFile: File): Result<Unit> = files.relinkFile(fileId, newFile)
     suspend fun recoverMissingFilesInDirectory(rootDir: File): Int = files.recoverMissingFilesInDirectory(rootDir)
 
@@ -102,13 +109,16 @@ class TaSaSRepository(
         workspaceId: Long,
         dir: File,
         recursive: Boolean = true,
-        enabled: Boolean = false
+        enabled: Boolean = false,
+        watchMode: WatchedFolderMode = WatchedFolderMode.FILES
     ): Result<Long> =
-        automation.addWatchedFolder(workspaceId, dir, recursive, enabled)
+        automation.addWatchedFolder(workspaceId, dir, recursive, enabled, watchMode)
 
     suspend fun setWatchedFolderEnabled(id: Long, enabled: Boolean) = automation.setWatchedFolderEnabled(id, enabled)
     suspend fun setWatchedFolderRecursive(id: Long, recursive: Boolean) =
         automation.setWatchedFolderRecursive(id, recursive)
+
+    suspend fun setWatchedFolderMode(id: Long, mode: WatchedFolderMode) = automation.setWatchedFolderMode(id, mode)
 
     suspend fun deleteWatchedFolder(id: Long) = automation.deleteWatchedFolder(id)
     suspend fun syncWatchedFolder(folder: WatchedFolderEntity): Int = automation.syncWatchedFolder(folder)

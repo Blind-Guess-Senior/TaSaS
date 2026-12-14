@@ -48,7 +48,8 @@ internal class FileLibraryStore(
                     lastModified = row.lastModified,
                     addedAt = row.workspaceAddedAt,
                     tags = tagsByFile[row.id].orEmpty(),
-                    isMissing = existenceTracker.isMissing(row.filePath)
+                    isMissing = existenceTracker.isMissing(row.filePath),
+                    isDirectory = row.isDirectory
                 )
             }
         }
@@ -79,7 +80,8 @@ internal class FileLibraryStore(
                         lastModified = row.lastModified,
                         addedAt = row.workspaceAddedAt,
                         tags = tagsByWorkspaceFile[row.workspaceId to row.id].orEmpty(),
-                        isMissing = existenceTracker.isMissing(row.filePath)
+                        isMissing = existenceTracker.isMissing(row.filePath),
+                        isDirectory = row.isDirectory
                     )
                 )
             }
@@ -92,38 +94,46 @@ internal class FileLibraryStore(
         colorArgb = colorArgb,
         timestampMs = timestampMs,
         pageIndex = pageIndex,
-        colorGroupId = colorGroupId
+        colorGroupId = colorGroupId,
+        childPath = childPath
     )
 
     suspend fun refreshFileExistence() = coordinator.withSharedAccess { existenceTracker.refreshAll() }
 
-    suspend fun importFiles(workspaceId: Long, files: List<File>): Int =
-        coordinator.withSharedAccess { db -> importFiles(db, workspaceId, files) }
+    suspend fun importFiles(workspaceId: Long, files: List<File>, importFoldersAsUnits: Boolean = false): Int =
+        coordinator.withSharedAccess { db -> importFiles(db, workspaceId, files, importFoldersAsUnits) }
 
     // Also called by watched-folder sync, which already holds shared access.
-    suspend fun importFiles(db: TaSaSDatabase, workspaceId: Long, files: List<File>): Int {
-        val collected = linkedMapOf<String, File>()
+    suspend fun importFiles(
+        db: TaSaSDatabase,
+        workspaceId: Long,
+        files: List<File>,
+        importFoldersAsUnits: Boolean = false
+    ): Int {
+        val collected = linkedMapOf<String, Pair<File, Boolean>>()
         val visitedDirs = HashSet<String>()
 
         fun collect(entry: File, depth: Int = 0) {
-            if (!entry.exists() || depth > 16) return
-            if (entry.isDirectory) {
-                val canonicalDir = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
-                if (!visitedDirs.add(canonicalDir)) return
+            if (depth > 16) return
+            val isDirectory = entry.isDirectory
+            if (!isDirectory && !entry.isFile) return
+            val path = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
+            if (isDirectory && !importFoldersAsUnits) {
+                if (!visitedDirs.add(path)) return
                 entry.listFiles().orEmpty()
                     .filter { !it.name.startsWith(".") }
                     .forEach { collect(it, depth + 1) }
-            } else if (entry.isFile) {
-                val canonical = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
-                collected.putIfAbsent(canonical, entry)
+            } else {
+                collected.putIfAbsent(path, entry to isDirectory)
             }
         }
 
         files.forEach { collect(it) }
         if (collected.isEmpty()) return 0
 
-        val prepared = collected.map { (path, file) ->
-            prepareMetadata(file, path, runCatching { FileFingerprint.compute(file) }.getOrDefault(""))
+        val prepared = collected.map { (path, entry) ->
+            val (file, isDirectory) = entry
+            prepareMetadata(file, path, isDirectory = isDirectory)
         }
         val fileDao = db.fileDao()
         val enabledRules = db.automationDao().getEnabledAutoTagRules(workspaceId)
@@ -140,9 +150,10 @@ internal class FileLibraryStore(
             for (candidate in prepared) {
                 val existing = fileDao.findByPath(candidate.filePath)
                 val fileId = if (existing != null) {
-                    if (existing.sizeBytes != candidate.sizeBytes ||
+                    if (existing.isDirectory != candidate.isDirectory ||
+                        existing.sizeBytes != candidate.sizeBytes ||
                         existing.lastModified != candidate.lastModified ||
-                        existing.partialHash.isEmpty()
+                        (!existing.isDirectory && existing.partialHash.isEmpty())
                     ) {
                         fileDao.updateFileMetadata(
                             fileId = existing.id,
@@ -151,7 +162,8 @@ internal class FileLibraryStore(
                             mimeType = candidate.mimeType,
                             sizeBytes = candidate.sizeBytes,
                             partialHash = candidate.partialHash,
-                            lastModified = candidate.lastModified
+                            lastModified = candidate.lastModified,
+                            isDirectory = candidate.isDirectory
                         )
                     }
                     existing.id
@@ -269,24 +281,28 @@ internal class FileLibraryStore(
         fileId: Long,
         orderedTagIds: List<Long>,
         timestampsOverride: Map<Long, Long?>? = null,
-        pageIndicesOverride: Map<Long, Int?>? = null
+        pageIndicesOverride: Map<Long, Int?>? = null,
+        childPathsOverride: Map<Long, String?>? = null
     ) = coordinator.withSharedAccess { db ->
         val fileDao = db.fileDao()
         db.withTransaction {
-            val existingRows = fileDao.getFileTagsForFileInWorkspace(workspaceId, fileId)
-            val existingTimestamps = existingRows.associate { it.tagId to it.timestampMs }
-            val existingPageIndices = existingRows.associate { it.tagId to it.pageIndex }
+            val existingRows = fileDao.getFileTagsForFileInWorkspace(workspaceId, fileId).associateBy { it.tagId }
             fileDao.deleteAllTagsForFileInWorkspace(workspaceId, fileId)
             orderedTagIds.distinct().forEachIndexed { index, tagId ->
                 val ts = if (timestampsOverride != null && timestampsOverride.containsKey(tagId)) {
                     timestampsOverride[tagId]
                 } else {
-                    existingTimestamps[tagId]
+                    existingRows[tagId]?.timestampMs
                 }
                 val pageIdx = if (pageIndicesOverride != null && pageIndicesOverride.containsKey(tagId)) {
                     pageIndicesOverride[tagId]
                 } else {
-                    existingPageIndices[tagId]
+                    existingRows[tagId]?.pageIndex
+                }
+                val childPath = if (childPathsOverride != null && childPathsOverride.containsKey(tagId)) {
+                    childPathsOverride[tagId]
+                } else {
+                    existingRows[tagId]?.childPath
                 }
                 fileDao.insertWorkspaceFileTag(
                     WorkspaceFileTagEntity(
@@ -295,7 +311,8 @@ internal class FileLibraryStore(
                         tagId = tagId,
                         sortOrder = index,
                         timestampMs = ts,
-                        pageIndex = pageIdx
+                        pageIndex = pageIdx,
+                        childPath = childPath
                     )
                 )
             }
@@ -352,13 +369,26 @@ internal class FileLibraryStore(
         fileDao.updateFileTagPageIndex(workspaceId, fileId, tagId, pageIndex)
     }
 
+    suspend fun setFileTagChildPath(
+        workspaceId: Long,
+        fileId: Long,
+        tagId: Long,
+        childPath: String?
+    ) = coordinator.withSharedAccess { db ->
+        db.fileDao().updateFileTagChildPath(workspaceId, fileId, tagId, childPath)
+    }
+
     suspend fun relinkFile(fileId: Long, newFile: File): Result<Unit> = coordinator.withSharedAccess { db ->
         runCatching {
-            if (!newFile.isFile) throw LocalizedMessageException(R.string.err_relink_file_missing)
-            val path = runCatching { newFile.canonicalPath }.getOrDefault(newFile.absolutePath)
-            val hash = runCatching { FileFingerprint.compute(newFile) }.getOrDefault("")
-            val replacement = prepareMetadata(newFile, path, hash)
             val fileDao = db.fileDao()
+            val isDirectory = fileDao.getById(fileId)?.isDirectory ?: false
+            if (isDirectory) {
+                if (!newFile.isDirectory) throw LocalizedMessageException(R.string.err_invalid_folder)
+            } else if (!newFile.isFile) {
+                throw LocalizedMessageException(R.string.err_relink_file_missing)
+            }
+            val path = runCatching { newFile.canonicalPath }.getOrDefault(newFile.absolutePath)
+            val replacement = prepareMetadata(newFile, path, isDirectory = isDirectory)
             db.withTransaction {
                 val conflict = fileDao.findByPath(path)
                 if (conflict != null && conflict.id != fileId) {
@@ -366,7 +396,7 @@ internal class FileLibraryStore(
                 }
                 fileDao.updateFileMetadata(
                     fileId, path, replacement.displayName, replacement.mimeType,
-                    replacement.sizeBytes, replacement.partialHash, replacement.lastModified
+                    replacement.sizeBytes, replacement.partialHash, replacement.lastModified, replacement.isDirectory
                 )
             }
             existenceTracker.putKnownExisting(path)
@@ -377,7 +407,7 @@ internal class FileLibraryStore(
     suspend fun recoverMissingFilesInDirectory(rootDir: File): Int = coordinator.withSharedAccess { db ->
         val fileDao = db.fileDao()
         val missingFiles = fileDao.getAllFiles()
-            .filter { it.partialHash.isNotEmpty() && !File(it.filePath).exists() }
+            .filter { !it.isDirectory && it.partialHash.isNotEmpty() && !File(it.filePath).exists() }
             .associateBy { it.id }
         if (missingFiles.isEmpty()) return@withSharedAccess 0
 
@@ -398,7 +428,7 @@ internal class FileLibraryStore(
                     if (conflict != null && conflict.id != original.id) continue
                     fileDao.updateFileMetadata(
                         original.id, replacement.filePath, replacement.displayName, replacement.mimeType,
-                        replacement.sizeBytes, replacement.partialHash, replacement.lastModified
+                        replacement.sizeBytes, replacement.partialHash, replacement.lastModified, replacement.isDirectory
                     )
                     add(replacement.filePath)
                 }
@@ -408,12 +438,19 @@ internal class FileLibraryStore(
         recoveredPaths.size
     }
 
-    private fun prepareMetadata(file: File, path: String, partialHash: String) = ManagedFileEntity(
+    private fun prepareMetadata(
+        file: File,
+        path: String,
+        partialHash: String? = null,
+        isDirectory: Boolean = false
+    ) = ManagedFileEntity(
         filePath = path,
         displayName = file.name,
-        mimeType = MimeUtils.detectMimeType(file),
-        sizeBytes = file.length(),
-        partialHash = partialHash,
-        lastModified = file.lastModified()
+        mimeType = if (isDirectory) MimeUtils.MIME_DIRECTORY else MimeUtils.detectMimeType(file),
+        sizeBytes = if (isDirectory) 0L else file.length(),
+        partialHash = if (isDirectory) "" else partialHash
+            ?: runCatching { FileFingerprint.compute(file) }.getOrDefault(""),
+        lastModified = file.lastModified(),
+        isDirectory = isDirectory
     )
 }

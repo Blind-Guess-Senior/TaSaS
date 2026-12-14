@@ -234,4 +234,24 @@
     <string name="err_rule_name_empty">Rule name cannot be empty</string>
     <string name="err_relink_file_missing">Selected file does not exist</string>
     <string name="err_relink_path_conflict">A file at this path is already managed</string>
+
+    <string name="picker_relink_dir">Relink to this folder</string>
+    <string name="picker_import_folder_files">Import contents (%1$d)</string>
+    <string name="picker_import_as_folders">Import as folders (%1$d)</string>
+    <string name="folder_child_section_title">Linked files in folder</string>
+    <string name="folder_child_unset">No file linked</string>
+    <string name="folder_child_clear">Clear link</string>
+    <string name="item_type_folder">Folder</string>
+    <string name="err_no_folder_app">No app can open this folder</string>
+    <string name="watched_folders_mode_files">Files</string>
+    <string name="watched_folders_mode_folders">Folders</string>
+    <string name="settings_startup_workspace">Startup workspace</string>
+    <string name="startup_workspace_last">Last used workspace</string>
+    <string name="settings_thumbnail_cache_policy">Thumbnail cache retention</string>
+    <string name="thumbnail_cache_always">Keep indefinitely</string>
+    <string name="thumbnail_cache_days_30">30 days</string>
+    <string name="thumbnail_cache_days_7">7 days</string>
+    <string name="thumbnail_cache_disabled">Disable disk cache</string>
+    <string name="settings_clear_thumbnail_cache">Clear thumbnail cache</string>
+    <string name="msg_thumbnail_cache_cleared">Thumbnail cache cleared</string>
 </resources>

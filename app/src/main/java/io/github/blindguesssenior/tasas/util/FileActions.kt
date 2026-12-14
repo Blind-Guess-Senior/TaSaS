@@ -2,7 +2,9 @@ package io.github.blindguesssenior.tasas.util
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -11,6 +13,8 @@ import java.io.File
 import java.util.Locale
 
 object MimeUtils {
+    const val MIME_DIRECTORY = "inode/directory"
+
     fun detectMimeType(file: File): String {
         val ext = file.extension.lowercase(Locale.ROOT)
         if (ext.isEmpty()) return "application/octet-stream"
@@ -29,6 +33,7 @@ object MimeUtils {
     fun isVideo(mimeType: String): Boolean = mimeType.startsWith("video/")
     fun isAudio(mimeType: String): Boolean = mimeType.startsWith("audio/")
     fun isPdf(mimeType: String): Boolean = mimeType == "application/pdf"
+    fun isDirectory(mimeType: String): Boolean = mimeType == MIME_DIRECTORY
 
     fun formatFileSize(bytes: Long): String {
         if (bytes < 1024) return "$bytes B"
@@ -89,6 +94,43 @@ object FileActions {
             }
             true
         }.getOrDefault(false)
+    }
+
+    fun openFolderExternally(context: Context, folderPath: String, alwaysAsk: Boolean = false): Boolean {
+        val folder = File(folderPath)
+        if (!folder.isDirectory) return false
+
+        fun open(uri: Uri, mimeType: String): Boolean {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val launchIntent = if (alwaysAsk) {
+                if (intent.resolveActivity(context.packageManager) == null) return false
+                Intent.createChooser(intent, folder.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } else {
+                intent
+            }
+            return runCatching { context.startActivity(launchIntent) }.isSuccess
+        }
+
+        val documentMimeType = DocumentsContract.Document.MIME_TYPE_DIR
+        val relativePath = runCatching {
+            val externalRoot = Environment.getExternalStorageDirectory().canonicalFile.toPath()
+            val folderLocation = folder.canonicalFile.toPath()
+            folderLocation.takeIf { it.startsWith(externalRoot) }?.let { externalRoot.relativize(it).toString() }
+        }.getOrNull()
+        if (relativePath != null) {
+            val documentUri = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:$relativePath"
+            )
+            if (open(documentUri, documentMimeType)) return true
+        }
+
+        val providerUri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", folder)
+        }.getOrNull() ?: return false
+        return open(providerUri, "resource/folder") || open(providerUri, documentMimeType)
     }
 
     fun shareFile(context: Context, filePath: String, mimeType: String): Boolean {

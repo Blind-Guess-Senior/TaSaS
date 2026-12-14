@@ -49,5 +49,7 @@ data class WorkspaceFileTagEntity(
     @ColumnInfo(name = "timestamp_ms")
     val timestampMs: Long? = null,
     @ColumnInfo(name = "page_index")
-    val pageIndex: Int? = null
+    val pageIndex: Int? = null,
+    @ColumnInfo(name = "child_path")
+    val childPath: String? = null
 )

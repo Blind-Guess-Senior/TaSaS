@@ -8,8 +8,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,13 +41,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import io.github.blindguesssenior.tasas.BuildConfig
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
+import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
+import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+import io.github.blindguesssenior.tasas.util.MimeUtils
+import io.github.blindguesssenior.tasas.util.ThumbnailDiskCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,6 +63,7 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
+    workspaces: List<WorkspaceItem>,
     onNavigateBack: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
@@ -60,6 +71,9 @@ fun SettingsScreen(
     onSetShowColorGroupNames: (Boolean) -> Unit,
     onSetFileTapAction: (FileTapAction) -> Unit,
     onSetAlwaysAskOpenWith: (Boolean) -> Unit,
+    onSetStartupWorkspaceId: (Long?) -> Unit,
+    onSetThumbnailCachePolicy: (ThumbnailCachePolicy) -> Unit,
+    onClearThumbnailCache: (() -> Unit) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onRestoreBackup: (Uri) -> Unit,
     onOpenRecoveryScan: () -> Unit
@@ -67,6 +81,17 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
     var showTapActionDialog by remember { mutableStateOf(false) }
+    var showStartupWorkspaceDialog by remember { mutableStateOf(false) }
+    var showCachePolicyDialog by remember { mutableStateOf(false) }
+    var cacheUsageRevision by remember { mutableStateOf(0) }
+    var cacheUsageBytes by remember { mutableStateOf<Long?>(null) }
+    val startupWorkspace = workspaces.firstOrNull { it.id == preferences.startupWorkspaceId }
+    val lastWorkspaceLabel = stringResource(R.string.startup_workspace_last)
+
+    LaunchedEffect(cacheUsageRevision, preferences.thumbnailCachePolicy) {
+        cacheUsageBytes = withContext(Dispatchers.IO) { ThumbnailDiskCache.usageBytes() }
+    }
+
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -179,8 +204,27 @@ fun SettingsScreen(
                 modifier = Modifier.clickable { onSetAlwaysAskOpenWith(!preferences.alwaysAskOpenWith) }
             )
 
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_startup_workspace)) },
+                supportingContent = { Text(startupWorkspace?.name ?: lastWorkspaceLabel) },
+                modifier = Modifier.clickable { showStartupWorkspaceDialog = true }
+            )
+
             HorizontalDivider()
             SectionHeader(stringResource(R.string.settings_section_data))
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_thumbnail_cache_policy)) },
+                supportingContent = { Text(stringResource(preferences.thumbnailCachePolicy.labelRes())) },
+                modifier = Modifier.clickable { showCachePolicyDialog = true }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_clear_thumbnail_cache)) },
+                supportingContent = {
+                    cacheUsageBytes?.let { Text(MimeUtils.formatFileSize(it)) }
+                },
+                modifier = Modifier.clickable { onClearThumbnailCache { cacheUsageRevision++ } }
+            )
 
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_export_backup)) },
@@ -224,6 +268,28 @@ fun SettingsScreen(
                 }
             )
         }
+    }
+
+    if (showStartupWorkspaceDialog) {
+        val options: List<Pair<Long?, String>> = listOf(null to lastWorkspaceLabel) +
+            workspaces.map { it.id to it.name }
+        SettingsChoiceDialog(
+            title = stringResource(R.string.settings_startup_workspace),
+            options = options,
+            selected = startupWorkspace?.id,
+            onDismiss = { showStartupWorkspaceDialog = false },
+            onSelect = onSetStartupWorkspaceId
+        )
+    }
+
+    if (showCachePolicyDialog) {
+        SettingsChoiceDialog(
+            title = stringResource(R.string.settings_thumbnail_cache_policy),
+            options = ThumbnailCachePolicy.entries.map { it to stringResource(it.labelRes()) },
+            selected = preferences.thumbnailCachePolicy,
+            onDismiss = { showCachePolicyDialog = false },
+            onSelect = onSetThumbnailCachePolicy
+        )
     }
 
     if (showThemeDialog) {
@@ -347,5 +413,48 @@ private fun SectionHeader(title: String) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+    )
+}
+
+
+private fun ThumbnailCachePolicy.labelRes(): Int = when (this) {
+    ThumbnailCachePolicy.ALWAYS -> R.string.thumbnail_cache_always
+    ThumbnailCachePolicy.DAYS_30 -> R.string.thumbnail_cache_days_30
+    ThumbnailCachePolicy.DAYS_7 -> R.string.thumbnail_cache_days_7
+    ThumbnailCachePolicy.DISABLED -> R.string.thumbnail_cache_disabled
+}
+
+@Composable
+private fun <T> SettingsChoiceDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onDismiss: () -> Unit,
+    onSelect: (T) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                options.forEach { (value, label) ->
+                    ListItem(
+                        headlineContent = { Text(label) },
+                        leadingContent = { RadioButton(selected = value == selected, onClick = null) },
+                        modifier = Modifier.selectable(
+                            selected = value == selected,
+                            role = Role.RadioButton,
+                            onClick = {
+                                onSelect(value)
+                                onDismiss()
+                            }
+                        )
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
     )
 }

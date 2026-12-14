@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
 import io.github.blindguesssenior.tasas.ui.screens.LibraryAction
+import io.github.blindguesssenior.tasas.ui.screens.LibraryNavTarget
 import io.github.blindguesssenior.tasas.util.FileActions
 import io.github.blindguesssenior.tasas.util.MimeUtils
 
@@ -63,6 +65,11 @@ internal fun resolveActivePdfPageIndex(
     tags: List<TagItem>,
     matchesFilter: (TagItem) -> Boolean
 ): Int? = tags.firstOrNull { it.pageIndex != null && matchesFilter(it) }?.pageIndex
+
+internal fun resolveActiveFolderChildPath(
+    tags: List<TagItem>,
+    matchesFilter: (TagItem) -> Boolean
+): String? = tags.firstOrNull { it.childPath != null && matchesFilter(it) }?.childPath
 
 @Composable
 internal fun FileNameText(
@@ -83,8 +90,9 @@ internal fun FileNameText(
 @Composable
 internal fun FileMetadataText(file: FileItem, workspaceName: String? = null) {
     val missingLabel = if (file.isMissing) stringResource(R.string.file_missing_suffix) else null
+    val typeOrSize = if (file.isDirectory) stringResource(R.string.item_type_folder) else MimeUtils.formatFileSize(file.sizeBytes)
     Text(
-        text = listOfNotNull(workspaceName, MimeUtils.formatFileSize(file.sizeBytes), missingLabel)
+        text = listOfNotNull(workspaceName, typeOrSize, missingLabel)
             .joinToString(" · "),
         style = MaterialTheme.typography.bodySmall,
         color = if (file.isMissing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -106,7 +114,7 @@ internal fun LibraryFileItem(
     onAction: (LibraryAction) -> Unit,
     onEditTags: (Long) -> Unit,
     onAddToOtherWorkspace: (Long) -> Unit,
-    onRelink: (Long) -> Unit
+    onRelink: (LibraryNavTarget.RelinkPicker) -> Unit
 ) {
     val context = LocalContext.current
     val activeFrameMs = remember(file.tags, selectedTagIds) {
@@ -115,16 +123,24 @@ internal fun LibraryFileItem(
     val activePdfPage = remember(file.tags, selectedTagIds) {
         resolveActivePdfPageIndex(file.tags) { it.id in selectedTagIds }
     }
+    val activeChildPath = remember(file.tags, selectedTagIds) {
+        resolveActiveFolderChildPath(file.tags) { it.id in selectedTagIds }
+    }
     val editTags = { onEditTags(file.id) }
-    val relink = { onRelink(file.id) }
-    fun openFile() {
-        if (file.isMissing) {
-            relink()
-        } else {
-            FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAskOpen)
+    val relink = { onRelink(LibraryNavTarget.RelinkPicker(file.id, file.isDirectory)) }
+    fun openFile(alwaysAsk: Boolean) {
+        when {
+            file.isMissing -> relink()
+            file.isDirectory -> {
+                if (!FileActions.openFolderExternally(context, file.filePath, alwaysAsk)) {
+                    Toast.makeText(context, R.string.err_no_folder_app, Toast.LENGTH_SHORT).show()
+                }
+            }
+            else -> FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAsk)
         }
     }
 
+    val openDefault = { openFile(alwaysAskOpen) }
     val editOnTap = tapAction == FileTapAction.EDIT_TAGS
     val toggleSelection = { onAction(LibraryAction.ToggleFileSelection(file.id)) }
     val clickModifier = Modifier.combinedClickable(
@@ -132,7 +148,7 @@ internal fun LibraryFileItem(
             when {
                 inSelectionMode -> toggleSelection()
                 editOnTap -> editTags()
-                else -> openFile()
+                else -> openDefault()
             }
         },
         onLongClick = toggleSelection
@@ -142,13 +158,11 @@ internal fun LibraryFileItem(
             compact = compact,
             editOnTap = editOnTap,
             isMissing = file.isMissing,
-            onQuickAction = if (editOnTap) ::openFile else editTags,
+            onQuickAction = if (editOnTap) openDefault else editTags,
             onEditTags = editTags,
-            onOpenWith = {
-                FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAsk = true)
-            },
+            onOpenWith = { openFile(true) },
             onAddToOtherWorkspace = { onAddToOtherWorkspace(file.id) },
-            onShare = { FileActions.shareFile(context, file.filePath, file.mimeType) },
+            onShare = if (file.isDirectory) null else { { FileActions.shareFile(context, file.filePath, file.mimeType) } },
             onRelink = relink,
             onRemove = { onAction(LibraryAction.RemoveFiles(listOf(file.id))) }
         )
@@ -156,11 +170,11 @@ internal fun LibraryFileItem(
 
     if (viewMode == ViewMode.LIST) {
         FileListRow(
-            file, activeFrameMs, activePdfPage, groupsById, wallpaperTagColors, selected, clickModifier,
+            file, activeFrameMs, activePdfPage, activeChildPath, groupsById, wallpaperTagColors, selected, clickModifier,
             actions = if (inSelectionMode) null else { { actions(false) } }
         )
     } else {
-        FileGridCard(file, activeFrameMs, activePdfPage, groupsById, wallpaperTagColors, selected, clickModifier) {
+        FileGridCard(file, activeFrameMs, activePdfPage, activeChildPath, groupsById, wallpaperTagColors, selected, clickModifier) {
             actions(true)
         }
     }
@@ -171,6 +185,7 @@ private fun FileListRow(
     file: FileItem,
     videoFrameTimestampMs: Long?,
     pdfPageIndex: Int?,
+    activeChildPath: String?,
     groupsById: Map<Long, ColorGroupItem>,
     wallpaperTagColors: Boolean,
     selected: Boolean,
@@ -191,6 +206,7 @@ private fun FileListRow(
                     isMissing = file.isMissing,
                     videoFrameTimestampMs = videoFrameTimestampMs,
                     pdfPageIndex = pdfPageIndex,
+                    folderChildRelativePath = activeChildPath,
                     lastModified = file.lastModified,
                     modifier = Modifier.size(52.dp)
                 )
@@ -229,6 +245,7 @@ private fun FileGridCard(
     file: FileItem,
     videoFrameTimestampMs: Long?,
     pdfPageIndex: Int?,
+    activeChildPath: String?,
     groupsById: Map<Long, ColorGroupItem>,
     wallpaperTagColors: Boolean,
     selected: Boolean,
@@ -257,6 +274,7 @@ private fun FileGridCard(
                     isMissing = file.isMissing,
                     videoFrameTimestampMs = videoFrameTimestampMs,
                     pdfPageIndex = pdfPageIndex,
+                    folderChildRelativePath = activeChildPath,
                     lastModified = file.lastModified,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -302,7 +320,7 @@ private fun FileItemActions(
     onEditTags: () -> Unit,
     onOpenWith: () -> Unit,
     onAddToOtherWorkspace: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     onRelink: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -352,7 +370,7 @@ private fun FileOverflowMenu(
     onEditTags: () -> Unit,
     onOpenWith: () -> Unit,
     onAddToOtherWorkspace: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     onRelink: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -372,13 +390,15 @@ private fun FileOverflowMenu(
                     onOpenWith()
                 }
             )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_share)) },
-                onClick = {
-                    onDismiss()
-                    onShare()
-                }
-            )
+            if (onShare != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_share)) },
+                    onClick = {
+                        onDismiss()
+                        onShare()
+                    }
+                )
+            }
         } else {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_relink_path)) },

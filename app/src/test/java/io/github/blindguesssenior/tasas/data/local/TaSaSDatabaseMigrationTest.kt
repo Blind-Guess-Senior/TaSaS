@@ -3,10 +3,15 @@ package io.github.blindguesssenior.tasas.data.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,7 +80,8 @@ class TaSaSDatabaseMigrationTest {
             .addMigrations(
                 TaSaSDatabase.MIGRATION_1_2,
                 TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4
+                TaSaSDatabase.MIGRATION_3_4,
+                TaSaSDatabase.MIGRATION_4_5
             )
             .allowMainThreadQueries()
             .build()
@@ -146,7 +152,8 @@ class TaSaSDatabaseMigrationTest {
             .addMigrations(
                 TaSaSDatabase.MIGRATION_1_2,
                 TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4
+                TaSaSDatabase.MIGRATION_3_4,
+                TaSaSDatabase.MIGRATION_4_5
             )
             .allowMainThreadQueries()
             .build()
@@ -164,6 +171,65 @@ class TaSaSDatabaseMigrationTest {
     fun migrate3To4AddsPageIndexAndExcludedPathsTable() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_3_to_4_test.db"
+        createV3Fixture(context, dbName)
+        val migrated = openMigratedDatabase(context, dbName)
+        try {
+            val rows = migrated.fileDao().observeWorkspaceFileTags(1L).first()
+            assertNull(rows.single().pageIndex)
+            migrated.fileDao().updateFileTagPageIndex(1L, 10L, 100L, 4)
+            assertEquals(4, migrated.fileDao().observeWorkspaceFileTags(1L).first().single().pageIndex)
+            assertTrue(migrated.fileDao().getExcludedPathsInWorkspace(1L).isEmpty())
+        } finally {
+            migrated.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migrate4To5AddsIsDirectoryChildPathAndWatchMode() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_4_to_5_test.db"
+        createV3Fixture(context, dbName)
+
+        val v4Config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(4) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("Expected an existing v3 fixture")
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    TaSaSDatabase.MIGRATION_3_4.migrate(db)
+                }
+            })
+            .build()
+        FrameworkSQLiteOpenHelperFactory().create(v4Config).use { helper ->
+            val db = helper.writableDatabase
+            db.execSQL("UPDATE workspace_file_tags SET page_index = 4 WHERE tag_id = 100")
+            db.execSQL("INSERT INTO watched_folders (id, workspace_id, folder_path) VALUES (20, 1, '/tmp/docs')")
+        }
+
+        val migrated = openMigratedDatabase(context, dbName)
+        try {
+            val fileDao = migrated.fileDao()
+            val file = fileDao.observeWorkspaceFiles(1L).first().single()
+            assertEquals("/tmp/book.pdf", file.filePath)
+            assertFalse(file.isDirectory)
+            val tag = fileDao.observeWorkspaceFileTags(1L).first().single()
+            assertEquals(4, tag.pageIndex)
+            assertNull(tag.childPath)
+            val automationDao = migrated.automationDao()
+            assertEquals("FILES", automationDao.observeWatchedFolders(1L).first().single().watchMode)
+
+            fileDao.updateFileTagChildPath(1L, 10L, 100L, "chapter.pdf")
+            automationDao.setWatchedFolderMode(20L, "FOLDERS")
+            assertEquals("chapter.pdf", fileDao.observeWorkspaceFileTags(1L).first().single().childPath)
+            assertEquals("FOLDERS", automationDao.observeWatchedFolders(1L).first().single().watchMode)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    private fun createV3Fixture(context: Context, dbName: String) {
         context.deleteDatabase(dbName)
         val dbFile = context.getDatabasePath(dbName)
         dbFile.parentFile?.mkdirs()
@@ -204,26 +270,11 @@ class TaSaSDatabaseMigrationTest {
         } finally {
             raw.close()
         }
+    }
 
-        val migrated = Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
-            .addMigrations(
-                TaSaSDatabase.MIGRATION_1_2,
-                TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4
-            )
+    private fun openMigratedDatabase(context: Context, dbName: String): TaSaSDatabase =
+        Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
+            .addMigrations(TaSaSDatabase.MIGRATION_3_4, TaSaSDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
-
-        try {
-            val rows = migrated.fileDao().observeWorkspaceFileTags(1L).first()
-            assertEquals(1, rows.size)
-            assertEquals(null, rows.single().pageIndex)
-            migrated.fileDao().updateFileTagPageIndex(1L, 10L, 100L, 4)
-            assertEquals(4, migrated.fileDao().observeWorkspaceFileTags(1L).first().single().pageIndex)
-            assertTrue(migrated.fileDao().getExcludedPathsInWorkspace(1L).isEmpty())
-        } finally {
-            migrated.close()
-            context.deleteDatabase(dbName)
-        }
-    }
 }

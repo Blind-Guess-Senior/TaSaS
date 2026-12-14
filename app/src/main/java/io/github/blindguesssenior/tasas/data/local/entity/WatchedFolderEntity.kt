@@ -33,5 +33,7 @@ data class WatchedFolderEntity(
     @ColumnInfo(name = "enabled", defaultValue = "1")
     val enabled: Boolean = true,
     @ColumnInfo(name = "last_synced_at", defaultValue = "0")
-    val lastSyncedAt: Long = 0L
+    val lastSyncedAt: Long = 0L,
+    @ColumnInfo(name = "watch_mode", defaultValue = "'FILES'")
+    val watchMode: String = "FILES"
 )

@@ -26,7 +26,9 @@ data class WorkspaceFileRow(
     @ColumnInfo(name = "last_modified")
     val lastModified: Long,
     @ColumnInfo(name = "workspace_added_at")
-    val workspaceAddedAt: Long
+    val workspaceAddedAt: Long,
+    @ColumnInfo(name = "is_directory")
+    val isDirectory: Boolean
 )
 
 data class FileTagRow(
@@ -45,7 +47,9 @@ data class FileTagRow(
     @ColumnInfo(name = "timestamp_ms")
     val timestampMs: Long?,
     @ColumnInfo(name = "page_index")
-    val pageIndex: Int?
+    val pageIndex: Int?,
+    @ColumnInfo(name = "child_path")
+    val childPath: String?
 )
 
 data class GlobalFileRow(
@@ -67,7 +71,9 @@ data class GlobalFileRow(
     @ColumnInfo(name = "last_modified")
     val lastModified: Long,
     @ColumnInfo(name = "workspace_added_at")
-    val workspaceAddedAt: Long
+    val workspaceAddedAt: Long,
+    @ColumnInfo(name = "is_directory")
+    val isDirectory: Boolean
 )
 
 data class FileTagSortOrder(
@@ -83,7 +89,7 @@ interface FileDao {
     @Query(
         """
         SELECT f.id, f.file_path, f.display_name, f.mime_type, f.size_bytes,
-               f.partial_hash, f.last_modified, wf.added_at AS workspace_added_at
+               f.partial_hash, f.last_modified, f.is_directory, wf.added_at AS workspace_added_at
         FROM workspace_files wf
         INNER JOIN managed_files f ON f.id = wf.file_id
         WHERE wf.workspace_id = :workspaceId
@@ -94,7 +100,7 @@ interface FileDao {
     @Query(
         """
         SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name,
-               t.color_argb, t.color_group_id, wft.timestamp_ms, wft.page_index
+               t.color_argb, t.color_group_id, wft.timestamp_ms, wft.page_index, wft.child_path
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         WHERE wft.workspace_id = :workspaceId
@@ -107,7 +113,7 @@ interface FileDao {
         """
         SELECT w.id AS workspace_id, w.name AS workspace_name,
                f.id, f.file_path, f.display_name, f.mime_type, f.size_bytes,
-               f.partial_hash, f.last_modified, wf.added_at AS workspace_added_at
+               f.partial_hash, f.last_modified, f.is_directory, wf.added_at AS workspace_added_at
         FROM workspace_files wf
         INNER JOIN workspaces w ON w.id = wf.workspace_id
         INNER JOIN managed_files f ON f.id = wf.file_id
@@ -118,7 +124,7 @@ interface FileDao {
     @Query(
         """
         SELECT wft.workspace_id, wft.file_id, t.id AS tag_id, t.name AS tag_name,
-               t.color_argb, t.color_group_id, wft.timestamp_ms, wft.page_index
+               t.color_argb, t.color_group_id, wft.timestamp_ms, wft.page_index, wft.child_path
         FROM workspace_file_tags wft
         INNER JOIN tags t ON t.id = wft.tag_id
         ORDER BY wft.sort_order ASC, wft.tagged_at ASC, t.name COLLATE NOCASE ASC
@@ -164,6 +170,20 @@ interface FileDao {
         fileId: Long,
         tagId: Long,
         pageIndex: Int?
+    )
+
+    @Query(
+        """
+        UPDATE workspace_file_tags
+        SET child_path = :childPath
+        WHERE workspace_id = :workspaceId AND file_id = :fileId AND tag_id = :tagId
+        """
+    )
+    suspend fun updateFileTagChildPath(
+        workspaceId: Long,
+        fileId: Long,
+        tagId: Long,
+        childPath: String?
     )
 
     @Query(
@@ -225,7 +245,8 @@ interface FileDao {
             mime_type = :mimeType,
             size_bytes = :sizeBytes,
             partial_hash = :partialHash,
-            last_modified = :lastModified
+            last_modified = :lastModified,
+            is_directory = :isDirectory
         WHERE id = :fileId
         """
     )
@@ -236,7 +257,8 @@ interface FileDao {
         mimeType: String,
         sizeBytes: Long,
         partialHash: String,
-        lastModified: Long
+        lastModified: Long,
+        isDirectory: Boolean
     )
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

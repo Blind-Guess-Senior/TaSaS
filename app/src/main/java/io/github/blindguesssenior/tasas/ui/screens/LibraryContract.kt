@@ -42,7 +42,8 @@ sealed interface LibraryAction {
         val fileId: Long,
         val orderedTagIds: List<Long>,
         val timestampsOverride: Map<Long, Long?>,
-        val pageIndicesOverride: Map<Long, Int?> = emptyMap()
+        val pageIndicesOverride: Map<Long, Int?> = emptyMap(),
+        val childPathsOverride: Map<Long, String?> = emptyMap()
     ) : LibraryAction
 
     data class BatchApplyTagChanges(
@@ -61,7 +62,7 @@ sealed interface LibraryAction {
 sealed interface LibraryNavTarget {
     data object ImportPicker : LibraryNavTarget
     data object RecoveryPicker : LibraryNavTarget
-    data class RelinkPicker(val fileId: Long) : LibraryNavTarget
+    data class RelinkPicker(val fileId: Long, val isDirectory: Boolean = false) : LibraryNavTarget
     data object Search : LibraryNavTarget
     data object Settings : LibraryNavTarget
     data object WatchedFolders : LibraryNavTarget

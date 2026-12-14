@@ -28,5 +28,7 @@ data class ManagedFileEntity(
     @ColumnInfo(name = "last_modified")
     val lastModified: Long,
     @ColumnInfo(name = "added_at")
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "is_directory", defaultValue = "0")
+    val isDirectory: Boolean = false
 )

@@ -3,13 +3,17 @@ package io.github.blindguesssenior.tasas.data.repository
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
+import io.github.blindguesssenior.tasas.util.LocalizedMessageException
+import io.github.blindguesssenior.tasas.util.MimeUtils
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -179,6 +183,120 @@ class TaSaSRepositoryTest {
 
         val names = repo.observeWorkspaceFiles(ws).first().map { it.displayName }.toSet()
         assertEquals(setOf("top.pdf", "dune.epub"), names)
+    }
+
+    @Test
+    fun importFolderAsUnitKeepsFolderAndExplicitFiles() = runTest {
+        val workspaceId = repo.ensureDefaultWorkspace()
+        val folder = tempFolder.newFolder("album")
+        val nested = File(folder, "disc").apply { mkdir() }
+        val track = File(nested, "track.mp3").apply { writeText("track") }
+        val notes = tempFolder.newFile("notes.txt").apply { writeText("notes") }
+
+        assertEquals(2, repo.importFiles(workspaceId, listOf(folder, notes), importFoldersAsUnits = true))
+        val units = repo.observeWorkspaceFiles(workspaceId).first().associateBy { it.filePath }
+        assertEquals(setOf(folder.canonicalPath, notes.canonicalPath), units.keys)
+        val folderItem = units.getValue(folder.canonicalPath)
+        assertTrue(folderItem.isDirectory)
+        assertEquals(MimeUtils.MIME_DIRECTORY, folderItem.mimeType)
+        assertEquals(0L, folderItem.sizeBytes)
+        assertEquals("", folderItem.partialHash)
+        assertEquals(folder.lastModified(), folderItem.lastModified)
+        assertFalse(units.getValue(notes.canonicalPath).isDirectory)
+
+        val flatWorkspaceId = repo.createWorkspace("Flattened").getOrThrow()
+        assertEquals(1, repo.importFiles(flatWorkspaceId, listOf(folder)))
+        assertEquals(track.canonicalPath, repo.observeWorkspaceFiles(flatWorkspaceId).first().single().filePath)
+    }
+
+    @Test
+    fun folderTagChildPathIsWorkspaceScopedAndSurvivesReordering() = runTest {
+        val workspaceId = repo.ensureDefaultWorkspace()
+        val otherWorkspaceId = repo.createWorkspace("Other").getOrThrow()
+        val folder = tempFolder.newFolder("album")
+        repo.importFiles(workspaceId, listOf(folder), importFoldersAsUnits = true)
+        val fileId = repo.observeWorkspaceFiles(workspaceId).first().single().id
+        val firstTag = repo.createOrAttachTagToWorkspace(workspaceId, "First").getOrThrow()
+        val secondTag = repo.createOrAttachTagToWorkspace(workspaceId, "Second").getOrThrow()
+        val otherTag = repo.createOrAttachTagToWorkspace(otherWorkspaceId, "First").getOrThrow()
+        repo.addFilesToWorkspace(otherWorkspaceId, listOf(fileId))
+        repo.setFileTagsInWorkspace(otherWorkspaceId, fileId, listOf(otherTag))
+
+        repo.setFileTagsInWorkspace(
+            workspaceId, fileId, listOf(firstTag, secondTag),
+            childPathsOverride = mapOf(firstTag to "disc/track.mp3")
+        )
+        repo.setFileTagChildPath(workspaceId, fileId, secondTag, "notes.txt")
+        repo.setFileTagsInWorkspace(workspaceId, fileId, listOf(secondTag, firstTag))
+
+        val hits = repo.observeAllWorkspaceFiles().first().associateBy { it.workspaceId }
+        val folderItem = hits.getValue(workspaceId).file
+        assertTrue(folderItem.isDirectory)
+        assertEquals(listOf(secondTag, firstTag), folderItem.tags.map { it.id })
+        assertEquals(listOf("notes.txt", "disc/track.mp3"), folderItem.tags.map { it.childPath })
+        assertNull(hits.getValue(otherWorkspaceId).file.tags.single().childPath)
+
+        repo.setFileTagsInWorkspace(
+            workspaceId, fileId, listOf(secondTag, firstTag),
+            childPathsOverride = mapOf(firstTag to null)
+        )
+        val updated = repo.observeWorkspaceFiles(workspaceId).first().single().tags
+        assertEquals(listOf("notes.txt", null), updated.map { it.childPath })
+    }
+
+    @Test
+    fun relinkFolderRequiresDirectoryAndKeepsItsTagBindings() = runTest {
+        val workspaceId = repo.ensureDefaultWorkspace()
+        val original = tempFolder.newFolder("old")
+        val replacement = tempFolder.newFolder("new")
+        val regularFile = tempFolder.newFile("file.txt")
+        repo.importFiles(workspaceId, listOf(original), importFoldersAsUnits = true)
+        val fileId = repo.observeWorkspaceFiles(workspaceId).first().single().id
+        val tagId = repo.createOrAttachTagToWorkspace(workspaceId, "Cover").getOrThrow()
+        repo.setFileTagsInWorkspace(workspaceId, fileId, listOf(tagId), childPathsOverride = mapOf(tagId to "cover.jpg"))
+
+        val error = repo.relinkFile(fileId, regularFile).exceptionOrNull() as LocalizedMessageException
+        assertEquals(R.string.err_invalid_folder, error.resId)
+        assertEquals(original.canonicalPath, repo.observeWorkspaceFiles(workspaceId).first().single().filePath)
+        repo.relinkFile(fileId, replacement).getOrThrow()
+
+        val updated = repo.observeWorkspaceFiles(workspaceId).first().single()
+        assertEquals(fileId, updated.id)
+        assertEquals(replacement.canonicalPath, updated.filePath)
+        assertEquals(replacement.name, updated.displayName)
+        assertEquals("cover.jpg", updated.tags.single().childPath)
+        assertTrue(updated.isDirectory)
+        assertTrue(original.isDirectory)
+        assertTrue(replacement.isDirectory)
+    }
+
+    @Test
+    fun watchedFolderModeImportsDirectVisibleFoldersAndRespectsManualRemoval() = runTest {
+        val workspaceId = repo.ensureDefaultWorkspace()
+        val root = tempFolder.newFolder("watched")
+        val visible = File(root, "visible").apply { mkdir() }
+        File(visible, "nested").mkdir()
+        File(root, ".hidden").mkdir()
+        File(root, "file.txt").writeText("file")
+
+        val watchId = repo.addWatchedFolder(workspaceId, root, enabled = true, watchMode = WatchedFolderMode.FOLDERS)
+            .getOrThrow()
+        assertEquals("FOLDERS", repo.observeWatchedFolders(workspaceId).first().single().watchMode)
+        repo.setWatchedFolderMode(watchId, WatchedFolderMode.FILES)
+        assertEquals("FILES", repo.observeWatchedFolders(workspaceId).first().single().watchMode)
+        repo.setWatchedFolderMode(watchId, WatchedFolderMode.FOLDERS)
+
+        assertEquals(1, repo.syncWatchedFoldersForWorkspace(workspaceId))
+        val imported = repo.observeWorkspaceFiles(workspaceId).first().single()
+        assertEquals(visible.canonicalPath, imported.filePath)
+        assertTrue(imported.isDirectory)
+        assertEquals(0, repo.syncWatchedFoldersForWorkspace(workspaceId))
+
+        repo.removeFilesFromWorkspace(workspaceId, listOf(imported.id))
+        val newFolder = File(root, "new").apply { mkdir() }
+        assertEquals(1, repo.syncWatchedFoldersForWorkspace(workspaceId))
+        assertEquals(newFolder.canonicalPath, repo.observeWorkspaceFiles(workspaceId).first().single().filePath)
+        assertTrue(visible.isDirectory)
     }
 
     @Test

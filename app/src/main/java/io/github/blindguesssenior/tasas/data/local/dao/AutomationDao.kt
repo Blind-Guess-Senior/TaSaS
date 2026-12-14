@@ -32,6 +32,9 @@ interface AutomationDao {
     @Query("UPDATE watched_folders SET recursive = :recursive WHERE id = :id")
     suspend fun setWatchedFolderRecursive(id: Long, recursive: Boolean)
 
+    @Query("UPDATE watched_folders SET watch_mode = :watchMode WHERE id = :id")
+    suspend fun setWatchedFolderMode(id: Long, watchMode: String)
+
     @Query("UPDATE watched_folders SET last_synced_at = :timestamp WHERE id = :id")
     suspend fun updateLastSyncedAt(id: Long, timestamp: Long)
 

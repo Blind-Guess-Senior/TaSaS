@@ -9,6 +9,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +40,7 @@ internal class ThumbnailDecodeCache(maxSizeKiB: Int) {
             failures.remove(key)
             bitmaps.put(key, bitmap)
         }
+        scope.launch { ThumbnailDiskCache.write(key, bitmap) }
     }
 
     fun clear() = synchronized(cacheLock) {
@@ -59,7 +61,8 @@ internal class ThumbnailDecodeCache(maxSizeKiB: Int) {
             val requestKey = "$currentGeneration@$useCache@$key"
             inFlight[requestKey] ?: scope.async(start = CoroutineStart.LAZY) {
                 try {
-                    val bitmap = decodePermits.withPermit {
+                    val cachedOnDisk = if (useCache) ThumbnailDiskCache.read(key) else null
+                    val bitmap = cachedOnDisk ?: decodePermits.withPermit {
                         try {
                             decode()
                         } catch (e: CancellationException) {
@@ -70,7 +73,7 @@ internal class ThumbnailDecodeCache(maxSizeKiB: Int) {
                     }
                     if (useCache) {
                         synchronized(cacheLock) {
-                            // An older decode must not repopulate caches after a clear.
+                            // An older decode must not repopulate RAM after a clear.
                             if (currentGeneration == generation && bitmaps.get(key) == null) {
                                 if (bitmap != null) {
                                     bitmaps.put(key, bitmap)
@@ -80,6 +83,7 @@ internal class ThumbnailDecodeCache(maxSizeKiB: Int) {
                                 }
                             }
                         }
+                        if (cachedOnDisk == null && bitmap != null) ThumbnailDiskCache.write(key, bitmap)
                     }
                     bitmap
                 } finally {

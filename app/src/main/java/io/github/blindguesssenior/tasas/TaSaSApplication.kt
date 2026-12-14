@@ -10,13 +10,19 @@ import io.github.blindguesssenior.tasas.data.preferences.UserPreferencesReposito
 import io.github.blindguesssenior.tasas.data.repository.TaSaSRepository
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
 import io.github.blindguesssenior.tasas.ui.components.PdfThumbnailCache
+import io.github.blindguesssenior.tasas.util.ThumbnailDiskCache
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AppContainer(val appContext: Context) {
     private val coordinator = DatabaseCoordinator(dbFactory = { TaSaSDatabase.create(appContext) })
@@ -30,14 +36,33 @@ class AppContainer(val appContext: Context) {
 
     val repository: TaSaSRepository = TaSaSRepository(coordinator)
     val backupManager: DatabaseBackupManager = DatabaseBackupManager(appContext, coordinator)
+    internal val workspaceMutex = Mutex()
     internal val watchedFolderSyncMutex = Mutex()
+    internal val startupWorkspaceApplied = AtomicBoolean(false)
+    internal var lastThumbnailPruneElapsedMs: Long? = null
+
+    init {
+        ThumbnailDiskCache.init(appContext)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            preferencesRepository.preferences.map { it.thumbnailCachePolicy }.distinctUntilChanged().collect { policy ->
+                ThumbnailDiskCache.policy = policy
+            }
+        }
+    }
 
     internal fun observeActiveWorkspace(
         workspaces: Flow<List<WorkspaceItem>> = repository.observeWorkspaces()
     ): Flow<WorkspaceItem?> {
-        val preferredId = preferencesRepository.preferences.map { it.activeWorkspaceId }.distinctUntilChanged()
-        return combine(workspaces, preferredId) { list, id ->
-            list.firstOrNull { it.id == id } ?: list.firstOrNull()
+        val workspaceIds = preferencesRepository.preferences
+            .map { it.activeWorkspaceId to it.startupWorkspaceId }
+            .distinctUntilChanged()
+        return combine(workspaces, workspaceIds) { list, (activeId, startupId) ->
+            val startupWorkspace = if (!startupWorkspaceApplied.get() && startupId != null) {
+                list.firstOrNull { it.id == startupId }
+            } else {
+                null
+            }
+            startupWorkspace ?: list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
         }
     }
 }

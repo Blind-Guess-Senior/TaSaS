@@ -12,6 +12,7 @@ import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
+import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,8 @@ class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
         val ACTIVE_WORKSPACE_ID = longPreferencesKey("active_workspace_id")
+        val STARTUP_WORKSPACE_ID = longPreferencesKey("startup_workspace_id")
+        val THUMBNAIL_CACHE_POLICY = stringPreferencesKey("thumbnail_cache_policy")
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -61,12 +64,30 @@ class UserPreferencesRepository(private val context: Context) {
             tagGroupByColor = prefs[Keys.TAG_GROUP_BY_COLOR] ?: false,
             wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: false,
             showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: false,
-            tagBarExpanded = prefs[Keys.TAG_BAR_EXPANDED] ?: false
+            tagBarExpanded = prefs[Keys.TAG_BAR_EXPANDED] ?: false,
+            startupWorkspaceId = prefs[Keys.STARTUP_WORKSPACE_ID],
+            thumbnailCachePolicy = ThumbnailCachePolicy.entries
+                .firstOrNull { it.name == prefs[Keys.THUMBNAIL_CACHE_POLICY] }
+                ?: ThumbnailCachePolicy.ALWAYS
         )
     }
 
     suspend fun setActiveWorkspaceId(workspaceId: Long) {
         context.dataStore.edit { it[Keys.ACTIVE_WORKSPACE_ID] = workspaceId }
+    }
+
+    suspend fun setStartupWorkspaceId(workspaceId: Long?) {
+        context.dataStore.edit {
+            if (workspaceId == null) {
+                it.remove(Keys.STARTUP_WORKSPACE_ID)
+            } else {
+                it[Keys.STARTUP_WORKSPACE_ID] = workspaceId
+            }
+        }
+    }
+
+    suspend fun setThumbnailCachePolicy(policy: ThumbnailCachePolicy) {
+        context.dataStore.edit { it[Keys.THUMBNAIL_CACHE_POLICY] = policy.name }
     }
 
     suspend fun setViewMode(viewMode: ViewMode) {

@@ -45,7 +45,7 @@ abstract class TaSaSDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "tasas.db"
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -217,13 +217,21 @@ abstract class TaSaSDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `managed_files` ADD COLUMN `is_directory` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `workspace_file_tags` ADD COLUMN `child_path` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `watched_folders` ADD COLUMN `watch_mode` TEXT NOT NULL DEFAULT 'FILES'")
+            }
+        }
+
         fun create(context: Context): TaSaSDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 TaSaSDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -109,6 +110,47 @@ class ViewModelStateTest {
         assertEquals(active, container.preferencesRepository.preferences.first().activeWorkspaceId)
         assertEquals(before.filter, after.filter)
         assertEquals(before.selectedFileIds, after.selectedFileIds)
+    }
+
+    @Test
+    fun startupWorkspaceIsAppliedOnEachColdStart() = viewModelTest { store ->
+        val lastUsed = repo.ensureDefaultWorkspace()
+        val startup = repo.createWorkspace("Startup").getOrThrow()
+        val prefs = container.preferencesRepository
+        prefs.setActiveWorkspaceId(lastUsed)
+        prefs.setStartupWorkspaceId(startup)
+
+        val vm = mainViewModel(store)
+        vm.libraryState.first { it.activeWorkspace?.id == startup }
+        prefs.preferences.first { it.activeWorkspaceId == startup }
+
+        vm.onLibraryAction(LibraryAction.SelectWorkspace(lastUsed))
+        vm.libraryState.first { it.activeWorkspace?.id == lastUsed }
+        assertEquals(startup, prefs.preferences.first().startupWorkspaceId)
+
+        store.clear()
+        container.database.close()
+        container = AppContainer(context)
+        val coldStart = mainViewModel(store)
+        coldStart.libraryState.first { it.activeWorkspace?.id == startup }
+        container.preferencesRepository.preferences.first { it.activeWorkspaceId == startup }
+    }
+
+    @Test
+    fun deletingStartupWorkspaceClearsPreference() = viewModelTest { store ->
+        val remaining = repo.ensureDefaultWorkspace()
+        val startup = repo.createWorkspace("Startup").getOrThrow()
+        val prefs = container.preferencesRepository
+        prefs.setStartupWorkspaceId(startup)
+
+        val vm = mainViewModel(store)
+        vm.libraryState.first { it.activeWorkspace?.id == startup }
+        prefs.preferences.first { it.activeWorkspaceId == startup }
+
+        vm.onLibraryAction(LibraryAction.DeleteWorkspace(startup))
+        assertEquals(context.getString(R.string.msg_workspace_deleted), vm.snackbarMessages.first())
+        assertNull(prefs.preferences.first().startupWorkspaceId)
+        assertEquals(remaining, prefs.preferences.first().activeWorkspaceId)
     }
 
     @Test

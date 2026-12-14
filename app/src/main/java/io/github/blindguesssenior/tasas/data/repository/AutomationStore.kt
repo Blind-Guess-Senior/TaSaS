@@ -27,7 +27,8 @@ internal class AutomationStore(
         workspaceId: Long,
         dir: File,
         recursive: Boolean = true,
-        enabled: Boolean = false
+        enabled: Boolean = false,
+        watchMode: WatchedFolderMode = WatchedFolderMode.FILES
     ): Result<Long> =
         coordinator.withSharedAccess { db ->
             runCatching {
@@ -40,7 +41,8 @@ internal class AutomationStore(
                         workspaceId = workspaceId,
                         folderPath = canonical,
                         recursive = recursive,
-                        enabled = enabled
+                        enabled = enabled,
+                        watchMode = watchMode.name
                     )
                 )
             }
@@ -54,6 +56,10 @@ internal class AutomationStore(
         db.automationDao().setWatchedFolderRecursive(id, recursive)
     }
 
+    suspend fun setWatchedFolderMode(id: Long, mode: WatchedFolderMode) = coordinator.withSharedAccess { db ->
+        db.automationDao().setWatchedFolderMode(id, mode.name)
+    }
+
     suspend fun deleteWatchedFolder(id: Long) = coordinator.withSharedAccess { db ->
         db.automationDao().deleteWatchedFolder(id)
     }
@@ -65,6 +71,25 @@ internal class AutomationStore(
         val dir = File(folder.folderPath)
         if (!dir.isDirectory) return 0
 
+        val watchDirectories = WatchedFolderMode.fromCode(folder.watchMode) == WatchedFolderMode.FOLDERS
+        val candidates = if (watchDirectories) {
+            dir.listFiles().orEmpty().filter { !it.name.startsWith(".") && it.isDirectory }
+        } else {
+            collectWatchedFiles(dir, folder.recursive)
+        }
+
+        val existingPaths = db.fileDao().getFilePathsInWorkspace(folder.workspaceId).toHashSet()
+        val excludedPaths = db.fileDao().getExcludedPathsInWorkspace(folder.workspaceId).toHashSet()
+        val newEntries = candidates.filter { entry ->
+            val path = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
+            path !in existingPaths && path !in excludedPaths
+        }
+        val count = files.importFiles(db, folder.workspaceId, newEntries, importFoldersAsUnits = watchDirectories)
+        db.automationDao().updateLastSyncedAt(folder.id, System.currentTimeMillis())
+        return count
+    }
+
+    private fun collectWatchedFiles(dir: File, recursive: Boolean): List<File> {
         val candidates = mutableListOf<File>()
         val visitedDirs = HashSet<String>()
         fun collect(current: File, depth: Int) {
@@ -76,23 +101,14 @@ internal class AutomationStore(
                 .forEach { child ->
                     if (child.isFile) {
                         candidates.add(child)
-                    } else if (child.isDirectory && folder.recursive) {
+                    } else if (child.isDirectory && recursive) {
                         collect(child, depth + 1)
                     }
                 }
         }
         collect(dir, 0)
 
-        // Only import files not yet present in this workspace and not manually removed from it
-        val existingPaths = db.fileDao().getFilePathsInWorkspace(folder.workspaceId).toHashSet()
-        val excludedPaths = db.fileDao().getExcludedPathsInWorkspace(folder.workspaceId).toHashSet()
-        val newFiles = candidates.filter { file ->
-            val p = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
-            p !in existingPaths && p !in excludedPaths
-        }
-        val count = files.importFiles(db, folder.workspaceId, newFiles)
-        db.automationDao().updateLastSyncedAt(folder.id, System.currentTimeMillis())
-        return count
+        return candidates
     }
 
     suspend fun syncWatchedFoldersForWorkspace(workspaceId: Long): Int =

@@ -70,6 +70,7 @@ import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
 import io.github.blindguesssenior.tasas.ui.components.MatchModeBar
 import io.github.blindguesssenior.tasas.ui.components.TagFilterChip
 import io.github.blindguesssenior.tasas.ui.components.TagPillsRow
+import io.github.blindguesssenior.tasas.ui.components.resolveActiveFolderChildPath
 import io.github.blindguesssenior.tasas.ui.components.resolveActivePdfPageIndex
 import io.github.blindguesssenior.tasas.ui.components.resolveActiveVideoFrameMs
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
@@ -415,18 +416,13 @@ fun SearchScreen(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(hits, key = { "${it.workspaceId}_${it.file.id}" }) { hit ->
-                        val activeFrameTs = remember(hit.file.tags, selectedTagNames, parsed.tagOnlyTerms) {
-                            resolveActiveVideoFrameMs(hit.file.tags) { tag ->
-                                tag.name.lowercase(Locale.ROOT) in selectedTagNames ||
-                                    parsed.tagOnlyTerms.any { tag.name.contains(it, ignoreCase = true) }
-                            }
-                        }
-                        val activePdfPage = remember(hit.file.tags, selectedTagNames, parsed.tagOnlyTerms) {
-                            resolveActivePdfPageIndex(hit.file.tags) { tag ->
-                                tag.name.lowercase(Locale.ROOT) in selectedTagNames ||
-                                    parsed.tagOnlyTerms.any { tag.name.contains(it, ignoreCase = true) }
-                            }
-                        }
+                        fun matchesFilter(tag: TagItem): Boolean =
+                            tag.name.lowercase(Locale.ROOT) in selectedTagNames ||
+                                parsed.tagOnlyTerms.any { tag.name.contains(it, ignoreCase = true) }
+
+                        val activeFrameTs = resolveActiveVideoFrameMs(hit.file.tags, ::matchesFilter)
+                        val activePdfPage = resolveActivePdfPageIndex(hit.file.tags, ::matchesFilter)
+                        val activeChildPath = resolveActiveFolderChildPath(hit.file.tags, ::matchesFilter)
                         ListItem(
                             leadingContent = {
                                 FileThumbnail(
@@ -435,6 +431,7 @@ fun SearchScreen(
                                     isMissing = hit.file.isMissing,
                                     videoFrameTimestampMs = activeFrameTs,
                                     pdfPageIndex = activePdfPage,
+                                    folderChildRelativePath = activeChildPath,
                                     lastModified = hit.file.lastModified,
                                     modifier = Modifier.size(48.dp)
                                 )
@@ -458,6 +455,10 @@ fun SearchScreen(
                             modifier = Modifier.clickable {
                                 if (hit.file.isMissing) {
                                     Toast.makeText(context, R.string.file_missing_suffix, Toast.LENGTH_SHORT).show()
+                                } else if (hit.file.isDirectory) {
+                                    if (!FileActions.openFolderExternally(context, hit.file.filePath, alwaysAskOpenWith)) {
+                                        Toast.makeText(context, R.string.err_no_folder_app, Toast.LENGTH_SHORT).show()
+                                    }
                                 } else {
                                     FileActions.openWithDefaultApp(
                                         context = context,

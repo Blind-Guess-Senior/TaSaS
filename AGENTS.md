@@ -1,6 +1,6 @@
 # TaSaS — Agent & Contributor Guide
 
-TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 4`, manual DI via `AppContainer`).
+TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 5`, manual DI via `AppContainer`).
 
 Use this map to jump directly to the right files without scanning the whole repository. Keep this file updated whenever modules are added, split, or removed.
 
@@ -14,7 +14,8 @@ Use this map to jump directly to the right files without scanning the whole repo
    - `managed_files` can be linked to multiple workspaces via `workspace_files`.
    - `tags`, `color_groups`, `watched_folders`, and `auto_tag_rules` belong strictly to a single `workspace_id`.
    - Cross-workspace search deduplicates tag chips by normalized lowercase `tag.name` (`Locale.ROOT`), never by single-workspace `tag.id`.
-4. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `4` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `TaSaSDatabaseMigrationTest.kt`.
+4. **Folder units**: Store folder entries by path and keep tag bindings relative to their owning folder. Opening a folder from the library or search delegates to an external app.
+5. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `5` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `TaSaSDatabaseMigrationTest.kt`.
 
 ---
 
@@ -27,7 +28,7 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `MainActivity.kt` — Single-Activity `NavHost`, storage permission gate, `ON_RESUME` foreground sync/refresh hook, and shared snackbar host.
 
 ### Persistence (`data/local/`)
-- `TaSaSDatabase.kt` — Room database (`v4`), migrations `1 -> 2 -> 3 -> 4`, WAL mode.
+- `TaSaSDatabase.kt` — Room database (`v5`), migrations `1 -> 2 -> 3 -> 4 -> 5`, WAL mode.
 - `DatabaseCoordinator.kt` — Restore-safe `observe { db -> Flow }`, shared/exclusive read-write lock (`withSharedAccess` / `withExclusiveAccess`), and `replaceDatabase()` hot-swap.
 - `dao/` — `WorkspaceDao.kt`, `ColorGroupDao.kt`, `TagDao.kt`, `FileDao.kt`, `AutomationDao.kt`.
 - `entity/` — `WorkspaceEntity.kt`, `ManagedFileEntity.kt`, `WorkspaceFileEntity.kt`, `WorkspaceExcludedPathEntity.kt`, `TagEntity.kt`, `WorkspaceFileTagEntity.kt`, `ColorGroupEntity.kt`, `WatchedFolderEntity.kt`, `AutoTagRuleEntity.kt`.
@@ -36,8 +37,8 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `repository/TaSaSRepository.kt` — Thin public facade delegating to 4 internal stores:
   - `WorkspaceStore.kt` — Workspace CRUD and default workspace bootstrap.
   - `TagAndColorStore.kt` — Workspace-scoped tags, 5 built-in + custom color groups, color-sync invariants.
-  - `FileLibraryStore.kt` — Reactive file/tag projections, bulk import, tag assignment/reorder/video-timestamp writes, broken-link recovery.
-  - `AutomationStore.kt` — Watched folder CRUD/incremental sync and auto-tag rule CRUD/retroactive apply.
+  - `FileLibraryStore.kt` — Reactive file/tag projections, bulk import of files or folder units, tag assignment and order, video/PDF/folder-child bindings, broken-link recovery.
+  - `AutomationStore.kt` — Watched folder CRUD and incremental sync in file mode (optional recursion) or folder mode (direct child folders), plus auto-tag rule CRUD and retroactive apply.
 - `repository/TaSaSModels.kt` — Immutable UI/domain models (`FileItem`, `TagItem`, `WorkspaceItem`, `ColorGroupItem`, `UserPreferences`, `TagColorPalette`).
 - `repository/FileExistenceTracker.kt` — Thread-safe `File.exists()` cache decoupled from reactive Room emissions; refreshed on app resume, import, relink, recovery, and backup restore.
 - `repository/TagSorting.kt` — Pure-Kotlin tag sorting (`NAME_ASC`, `COLOR`, `CREATED_DESC`, `UPDATED_DESC`) and `colorBucketKey`. Zero Compose imports.
@@ -48,20 +49,20 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `preferences/UserPreferencesRepository.kt` — Jetpack DataStore preferences.
 
 ### ViewModels (`ui/viewmodel/`)
-- `MainViewModel.kt` — App preferences, active workspace, `LibraryUiState`, `LibraryAction` dispatch, resume sync, backup/restore.
+- `MainViewModel.kt` — App preferences, startup and active workspaces, `LibraryUiState`, `LibraryAction` dispatch, resume sync, thumbnail cache controls, backup/restore.
 - `SearchViewModel.kt` — Route-scoped to `Routes.SEARCH`; owns `SearchState`, cross-workspace deduplicated tag chips, and `searchHits` (filtered on `Dispatchers.Default`).
 - `AutomationViewModel.kt` — Shared across `WatchedFoldersScreen` and `AutoTagScreen`; owns watched folders, auto-tag rules, manual sync, and retroactive apply.
 
 ### Screens (`ui/screens/`)
 - `LibraryScreen.kt` + `LibraryContract.kt` — Main file library; all mutations route through `LibraryAction` and navigation through `LibraryNavTarget`.
 - `SearchScreen.kt` — Unified `#tag` + filename + color-group search.
-- `FilePickerScreen.kt` — In-app storage picker for import, watched folders, recovery scan, and relink.
+- `FilePickerScreen.kt` — In-app storage picker for file and folder-unit import, watched folders, recovery scans, and relinking files or folders.
 - `WatchedFoldersScreen.kt`, `AutoTagScreen.kt`, `SettingsScreen.kt`, `PermissionScreen.kt`.
 
 ### Shared UI Components, Theme & Utils
-- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`), `FileTagSheets.kt` (`SingleFileTagSheet`, `BatchTagSheet`), `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PdfPagePickerDialog.kt`, `HsvColorPicker.kt`.
+- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`, `resolveActiveFolderChildPath`), `FileTagSheets.kt` (`SingleFileTagSheet` and shared helpers), `BatchTagSheet.kt`, `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PdfPagePickerDialog.kt`, `FolderChildFilePickerDialog.kt` (root-scoped file selection), `HsvColorPicker.kt`.
 - `ui/theme/` — `Theme.kt`, `TagColorResolver.kt` (Compose `Color`/`ColorScheme` resolution for the 5 built-in wallpaper slots + custom colors).
-- `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `VideoFrameLoader.kt`, `SoftwareVideoFrameDecoder.kt` (direct `MediaExtractor` + `MediaCodec` software fallback with 8-bit/P010 downsampled YUV→ARGB and luma checks), `FileActions.kt`, `LocalizedMessageException.kt`.
+- `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `ThumbnailDiskCache.kt` (local video/PDF thumbnail persistence, retention policy, and size cap), `VideoFrameLoader.kt`, `SoftwareVideoFrameDecoder.kt` (direct `MediaExtractor` + `MediaCodec` software fallback with 8-bit/P010 downsampled YUV→ARGB and luma checks), `FileActions.kt`, `LocalizedMessageException.kt`.
 
 ---
 
@@ -88,4 +89,4 @@ Run full unit tests and debug APK assembly:
 nix develop --command gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`, `VideoFrameDecodeTest`).
+Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`, `VideoFrameDecodeTest`, `ThumbnailDiskCacheTest`).

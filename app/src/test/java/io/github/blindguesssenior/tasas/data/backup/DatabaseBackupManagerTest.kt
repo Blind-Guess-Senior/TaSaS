@@ -63,7 +63,8 @@ class DatabaseBackupManagerTest {
             .addMigrations(
                 TaSaSDatabase.MIGRATION_1_2,
                 TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4
+                TaSaSDatabase.MIGRATION_3_4,
+                TaSaSDatabase.MIGRATION_4_5
             )
             .allowMainThreadQueries()
             .build()

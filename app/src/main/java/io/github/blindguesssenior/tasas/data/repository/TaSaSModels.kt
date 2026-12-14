@@ -22,6 +22,22 @@ enum class TagSortOrder {
     UPDATED_DESC
 }
 
+enum class WatchedFolderMode {
+    FILES, FOLDERS;
+
+    companion object {
+        fun fromCode(code: String): WatchedFolderMode =
+            entries.firstOrNull { it.name.equals(code, ignoreCase = true) } ?: FILES
+    }
+}
+
+enum class ThumbnailCachePolicy(val ttlMs: Long?) {
+    ALWAYS(null),
+    DAYS_30(30L * 86_400_000L),
+    DAYS_7(7L * 86_400_000L),
+    DISABLED(0L)
+}
+
 data class ColorGroupItem(
     val id: Long,
     val workspaceId: Long = 0L,
@@ -49,7 +65,8 @@ data class TagItem(
     val colorGroupId: Long? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val workspaceId: Long = 0L
+    val workspaceId: Long = 0L,
+    val childPath: String? = null
 )
 
 data class FileItem(
@@ -62,7 +79,8 @@ data class FileItem(
     val lastModified: Long,
     val addedAt: Long,
     val tags: List<TagItem>,
-    val isMissing: Boolean
+    val isMissing: Boolean,
+    val isDirectory: Boolean = false
 )
 
 data class GlobalSearchHit(
@@ -84,7 +102,9 @@ data class UserPreferences(
     val tagGroupByColor: Boolean = false,
     val wallpaperTagColors: Boolean = false,
     val showColorGroupNames: Boolean = false,
-    val tagBarExpanded: Boolean = false
+    val tagBarExpanded: Boolean = false,
+    val startupWorkspaceId: Long? = null,
+    val thumbnailCachePolicy: ThumbnailCachePolicy = ThumbnailCachePolicy.ALWAYS
 )
 
 object TagColorPalette {

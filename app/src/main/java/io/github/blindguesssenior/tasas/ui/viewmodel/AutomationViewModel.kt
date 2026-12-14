@@ -7,6 +7,7 @@ import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
+import io.github.blindguesssenior.tasas.data.repository.WatchedFolderMode
 import io.github.blindguesssenior.tasas.util.localizedMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -58,6 +59,10 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setWatchedFolderRecursive(id: Long, recursive: Boolean) = launchGuarded {
         repo.setWatchedFolderRecursive(id, recursive)
+    }
+
+    fun setWatchedFolderMode(id: Long, mode: WatchedFolderMode) = launchGuarded {
+        repo.setWatchedFolderMode(id, mode)
     }
 
     fun deleteWatchedFolder(id: Long) = launchGuarded {

@@ -10,12 +10,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -25,18 +24,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
@@ -77,17 +75,19 @@ fun SingleFileTagSheet(
     showColorGroupNames: Boolean,
     onDismiss: () -> Unit,
     onCreateOrAttachTag: (String, Int?, Long?, (Long?) -> Unit) -> Unit,
-    onCommitChanges: (List<Long>, Map<Long, Long?>, Map<Long, Int?>) -> Unit
+    onCommitChanges: (List<Long>, Map<Long, Long?>, Map<Long, Int?>, Map<Long, String?>) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
     val initialIds = remember(file.id) { file.tags.map { it.id } }
     val initialTimestamps = remember(file.id) { file.tags.associate { it.id to it.timestampMs } }
     val initialPageIndices = remember(file.id) { file.tags.associate { it.id to it.pageIndex } }
+    val initialChildPaths = remember(file.id) { file.tags.associate { it.id to it.childPath } }
 
     var selectedIds by remember(file.id) { mutableStateOf(initialIds) }
     var draftTimestamps by remember(file.id) { mutableStateOf(initialTimestamps) }
     var draftPageIndices by remember(file.id) { mutableStateOf(initialPageIndices) }
+    var draftChildPaths by remember(file.id) { mutableStateOf(initialChildPaths) }
     var newTagName by remember { mutableStateOf("") }
     var activeGroupFilterId by remember(file.id) { mutableStateOf<Long?>(null) }
     var reorderExpanded by remember(file.id) { mutableStateOf(false) }
@@ -95,6 +95,9 @@ fun SingleFileTagSheet(
     var pdfSectionExpanded by remember(file.id) { mutableStateOf(false) }
     var pickingFrameForTag by remember { mutableStateOf<TagItem?>(null) }
     var pickingPageForTag by remember { mutableStateOf<TagItem?>(null) }
+
+    var folderSectionExpanded by remember(file.id) { mutableStateOf(false) }
+    var pickingChildForTag by remember(file.id) { mutableStateOf<TagItem?>(null) }
 
     val isVideo = remember(file.mimeType, file.isMissing) {
         MimeUtils.isVideo(file.mimeType) && !file.isMissing
@@ -117,13 +120,15 @@ fun SingleFileTagSheet(
 
     fun commitAndDismiss() = creations.commit {
         val deduped = selectedIds.distinct()
-        if (deduped != initialIds || draftTimestamps != initialTimestamps || draftPageIndices != initialPageIndices) {
-            onCommitChanges(deduped, draftTimestamps, draftPageIndices)
+        if (deduped != initialIds || draftTimestamps != initialTimestamps ||
+            draftPageIndices != initialPageIndices || draftChildPaths != initialChildPaths
+        ) {
+            onCommitChanges(deduped, draftTimestamps, draftPageIndices, draftChildPaths)
         }
         onDismiss()
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     ModalBottomSheet(
         onDismissRequest = ::commitAndDismiss,
         sheetState = sheetState
@@ -131,7 +136,7 @@ fun SingleFileTagSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .fillMaxHeight(0.9f)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Row(
@@ -166,201 +171,245 @@ fun SingleFileTagSheet(
                 }
             )
 
-            if (colorGroups.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                ColorGroupFilterStrip(
-                    colorGroups = colorGroups,
-                    selectedGroupId = activeGroupFilterId,
-                    wallpaperTagColors = wallpaperTagColors,
-                    showColorGroupNames = showColorGroupNames,
-                    onToggleGroup = { id ->
-                        activeGroupFilterId = if (activeGroupFilterId == id) null else id
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(bottom = 6.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Label,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = stringResource(R.string.section_tags),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (workspaceTags.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.tag_workspace_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    visibleTags.forEach { tag ->
-                        val checked = tag.id in selectedIds
-                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                        TagFilterChip(
-                            label = tag.name,
-                            selected = checked,
-                            color = resolved,
-                            onClick = {
-                                selectedIds = if (checked) selectedIds - tag.id else selectedIds + tag.id
-                            }
-                        )
-                    }
+                if (colorGroups.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    ColorGroupFilterStrip(
+                        colorGroups = colorGroups,
+                        selectedGroupId = activeGroupFilterId,
+                        wallpaperTagColors = wallpaperTagColors,
+                        showColorGroupNames = showColorGroupNames,
+                        onToggleGroup = { id ->
+                            activeGroupFilterId = if (activeGroupFilterId == id) null else id
+                        }
+                    )
                 }
-            }
 
-            if (selectedTagsOrdered.size >= 2) {
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { reorderExpanded = !reorderExpanded }
-                        .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 6.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Label,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
                     Text(
-                        text = stringResource(R.string.tag_order_title),
-                        style = MaterialTheme.typography.labelLarge,
+                        text = stringResource(R.string.section_tags),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Icon(
-                        imageVector = if (reorderExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-                AnimatedVisibility(visible = reorderExpanded) {
-                    Column {
-                        selectedTagsOrdered.forEachIndexed { index, tag ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                                    if (resolved != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(resolved)
-                                        )
-                                    }
-                                    Text(
-                                        text = tag.name,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+
+                if (workspaceTags.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.tag_workspace_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        visibleTags.forEach { tag ->
+                            val checked = tag.id in selectedIds
+                            val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                            TagFilterChip(
+                                label = tag.name,
+                                selected = checked,
+                                color = resolved,
+                                onClick = {
+                                    selectedIds = if (checked) selectedIds - tag.id else selectedIds + tag.id
                                 }
-                                Row {
-                                    IconButton(
-                                        enabled = index > 0,
-                                        onClick = {
-                                            val prevId = selectedTagsOrdered.getOrNull(index - 1)?.id ?: return@IconButton
-                                            val mutable = selectedIds.toMutableList()
-                                            val curIdx = mutable.indexOf(tag.id)
-                                            val prevIdx = mutable.indexOf(prevId)
-                                            if (curIdx > 0 && prevIdx >= 0) {
-                                                mutable[curIdx] = prevId
-                                                mutable[prevIdx] = tag.id
-                                                selectedIds = mutable
-                                            }
-                                        },
-                                        modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (selectedTagsOrdered.size >= 2) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { reorderExpanded = !reorderExpanded }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tag_order_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = if (reorderExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AnimatedVisibility(visible = reorderExpanded) {
+                        Column {
+                            selectedTagsOrdered.forEachIndexed { index, tag ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowUp,
-                                            contentDescription = stringResource(R.string.tag_move_up),
-                                            modifier = Modifier.size(20.dp)
+                                        val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                                        if (resolved != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(resolved)
+                                            )
+                                        }
+                                        Text(
+                                            text = tag.name,
+                                            style = MaterialTheme.typography.bodyMedium
                                         )
                                     }
-                                    IconButton(
-                                        enabled = index < selectedTagsOrdered.lastIndex,
-                                        onClick = {
-                                            val nextId = selectedTagsOrdered.getOrNull(index + 1)?.id ?: return@IconButton
-                                            val mutable = selectedIds.toMutableList()
-                                            val curIdx = mutable.indexOf(tag.id)
-                                            val nextIdx = mutable.indexOf(nextId)
-                                            if (curIdx >= 0 && nextIdx >= 0) {
-                                                mutable[curIdx] = nextId
-                                                mutable[nextIdx] = tag.id
-                                                selectedIds = mutable
-                                            }
-                                        },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            contentDescription = stringResource(R.string.tag_move_down),
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                    Row {
+                                        IconButton(
+                                            enabled = index > 0,
+                                            onClick = {
+                                                val prevId = selectedTagsOrdered.getOrNull(index - 1)?.id ?: return@IconButton
+                                                val mutable = selectedIds.toMutableList()
+                                                val curIdx = mutable.indexOf(tag.id)
+                                                val prevIdx = mutable.indexOf(prevId)
+                                                if (curIdx > 0 && prevIdx >= 0) {
+                                                    mutable[curIdx] = prevId
+                                                    mutable[prevIdx] = tag.id
+                                                    selectedIds = mutable
+                                                }
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowUp,
+                                                contentDescription = stringResource(R.string.tag_move_up),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            enabled = index < selectedTagsOrdered.lastIndex,
+                                            onClick = {
+                                                val nextId = selectedTagsOrdered.getOrNull(index + 1)?.id ?: return@IconButton
+                                                val mutable = selectedIds.toMutableList()
+                                                val curIdx = mutable.indexOf(tag.id)
+                                                val nextIdx = mutable.indexOf(nextId)
+                                                if (curIdx >= 0 && nextIdx >= 0) {
+                                                    mutable[curIdx] = nextId
+                                                    mutable[nextIdx] = tag.id
+                                                    selectedIds = mutable
+                                                }
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowDown,
+                                                contentDescription = stringResource(R.string.tag_move_down),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            if (isVideo && selectedTagsOrdered.isNotEmpty()) {
-                TagAnchorBindingSection(
-                    title = stringResource(R.string.video_frame_section_title),
-                    expanded = frameSectionExpanded,
-                    onToggleExpanded = { frameSectionExpanded = !frameSectionExpanded },
-                    tags = selectedTagsOrdered,
-                    groupsById = groupsById,
-                    wallpaperTagColors = wallpaperTagColors,
-                    icon = Icons.Default.MovieFilter,
-                    labelForTag = { tag ->
-                        draftTimestamps[tag.id]?.let(MimeUtils::formatTimestamp)
-                    },
-                    unsetLabel = stringResource(R.string.video_frame_unset),
-                    onPickTag = { pickingFrameForTag = it }
-                )
-            }
+                if (isVideo && selectedTagsOrdered.isNotEmpty()) {
+                    TagAnchorBindingSection(
+                        title = stringResource(R.string.video_frame_section_title),
+                        expanded = frameSectionExpanded,
+                        onToggleExpanded = { frameSectionExpanded = !frameSectionExpanded },
+                        tags = selectedTagsOrdered,
+                        groupsById = groupsById,
+                        wallpaperTagColors = wallpaperTagColors,
+                        icon = Icons.Default.MovieFilter,
+                        labelForTag = { tag ->
+                            draftTimestamps[tag.id]?.let(MimeUtils::formatTimestamp)
+                        },
+                        unsetLabel = stringResource(R.string.video_frame_unset),
+                        onPickTag = { pickingFrameForTag = it },
+                        preview = { tag ->
+                            draftTimestamps[tag.id]?.let { timestamp ->
+                                FileThumbnail(
+                                    filePath = file.filePath,
+                                    mimeType = file.mimeType,
+                                    isMissing = false,
+                                    videoFrameTimestampMs = timestamp,
+                                    lastModified = file.lastModified,
+                                    showVideoOverlay = false,
+                                    modifier = Modifier.size(44.dp, 28.dp)
+                                )
+                            }
+                        }
+                    )
+                }
 
-            if (isPdf && selectedTagsOrdered.isNotEmpty()) {
-                TagAnchorBindingSection(
-                    title = stringResource(R.string.pdf_page_section_title),
-                    expanded = pdfSectionExpanded,
-                    onToggleExpanded = { pdfSectionExpanded = !pdfSectionExpanded },
-                    tags = selectedTagsOrdered,
-                    groupsById = groupsById,
-                    wallpaperTagColors = wallpaperTagColors,
-                    icon = Icons.Default.PictureAsPdf,
-                    labelForTag = { tag ->
-                        draftPageIndices[tag.id]?.let { "P.${it + 1}" }
-                    },
-                    unsetLabel = stringResource(R.string.pdf_page_unset),
-                    onPickTag = { pickingPageForTag = it }
-                )
-            }
+                if (isPdf && selectedTagsOrdered.isNotEmpty()) {
+                    TagAnchorBindingSection(
+                        title = stringResource(R.string.pdf_page_section_title),
+                        expanded = pdfSectionExpanded,
+                        onToggleExpanded = { pdfSectionExpanded = !pdfSectionExpanded },
+                        tags = selectedTagsOrdered,
+                        groupsById = groupsById,
+                        wallpaperTagColors = wallpaperTagColors,
+                        icon = Icons.Default.PictureAsPdf,
+                        labelForTag = { tag ->
+                            draftPageIndices[tag.id]?.let { "P.${it + 1}" }
+                        },
+                        unsetLabel = stringResource(R.string.pdf_page_unset),
+                        onPickTag = { pickingPageForTag = it }
+                    )
+                }
 
-            Spacer(Modifier.height(24.dp))
+                if (file.isDirectory && !file.isMissing && selectedTagsOrdered.isNotEmpty()) {
+                    TagAnchorBindingSection(
+                        title = stringResource(R.string.folder_child_section_title),
+                        expanded = folderSectionExpanded,
+                        onToggleExpanded = { folderSectionExpanded = !folderSectionExpanded },
+                        tags = selectedTagsOrdered,
+                        groupsById = groupsById,
+                        wallpaperTagColors = wallpaperTagColors,
+                        icon = Icons.Default.FolderOpen,
+                        labelForTag = { draftChildPaths[it.id] },
+                        unsetLabel = stringResource(R.string.folder_child_unset),
+                        onPickTag = { pickingChildForTag = it }
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+            }
         }
+    }
+
+    pickingChildForTag?.let { tag ->
+        FolderChildFilePickerDialog(
+            folderPath = file.filePath,
+            initialChildPath = draftChildPaths[tag.id],
+            onDismiss = { pickingChildForTag = null },
+            onConfirm = { path ->
+                draftChildPaths = draftChildPaths + (tag.id to path)
+                pickingChildForTag = null
+            }
+        )
     }
 
     pickingFrameForTag?.let { tag ->
@@ -403,7 +452,8 @@ private fun TagAnchorBindingSection(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     labelForTag: (TagItem) -> String?,
     unsetLabel: String,
-    onPickTag: (TagItem) -> Unit
+    onPickTag: (TagItem) -> Unit,
+    preview: @Composable (TagItem) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Spacer(Modifier.height(12.dp))
@@ -460,10 +510,15 @@ private fun TagAnchorBindingSection(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
+                        preview(tag)
                         Text(
                             text = boundLabel ?: unsetLabel,
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (boundLabel != null) {
                                 MaterialTheme.colorScheme.primary
@@ -484,169 +539,8 @@ private fun TagAnchorBindingSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BatchTagSheet(
-    selectedCount: Int,
-    workspaceTags: List<TagItem>,
-    colorGroups: List<ColorGroupItem>,
-    wallpaperTagColors: Boolean,
-    showColorGroupNames: Boolean,
-    onDismiss: () -> Unit,
-    onCreateOrAttachTag: (String, Int?, Long?, (Long?) -> Unit) -> Unit,
-    onCommitBatch: (Set<Long>, Set<Long>) -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
-    var newTagName by remember { mutableStateOf("") }
-    var activeGroupFilterId by remember { mutableStateOf<Long?>(null) }
-    var tagsToAdd by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var tagsToRemove by remember { mutableStateOf<Set<Long>>(emptySet()) }
-
-    val visibleTags = rememberVisibleTags(workspaceTags, activeGroupFilterId, newTagName)
-    val scope = rememberCoroutineScope()
-    val creations = remember(scope) { PendingTagCreations(scope) }
-
-    fun commitAndDismiss() = creations.commit {
-        if (tagsToAdd.isNotEmpty() || tagsToRemove.isNotEmpty()) {
-            onCommitBatch(tagsToAdd, tagsToRemove)
-        }
-        onDismiss()
-    }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = ::commitAndDismiss,
-        sheetState = sheetState
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.batch_tag_title, selectedCount),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                TextButton(onClick = ::commitAndDismiss, enabled = !creations.isCommitting) {
-                    Text(stringResource(R.string.action_save))
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-
-            TagSheetSearchAndCreateBar(
-                query = newTagName,
-                enabled = !creations.isCommitting,
-                onQueryChange = { newTagName = it },
-                onCreate = { name ->
-                    val targetGroup = activeGroupFilterId?.let { groupsById[it] }
-                    creations.create(
-                        start = { onCreateOrAttachTag(name, targetGroup?.colorArgb, targetGroup?.id, it) }
-                    ) { tagId ->
-                        tagsToAdd = tagsToAdd + tagId
-                        tagsToRemove = tagsToRemove - tagId
-                    }
-                    newTagName = ""
-                }
-            )
-
-            if (colorGroups.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                ColorGroupFilterStrip(
-                    colorGroups = colorGroups,
-                    selectedGroupId = activeGroupFilterId,
-                    wallpaperTagColors = wallpaperTagColors,
-                    showColorGroupNames = showColorGroupNames,
-                    onToggleGroup = { id ->
-                        activeGroupFilterId = if (activeGroupFilterId == id) null else id
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(bottom = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Label,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = stringResource(R.string.section_tags),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            HorizontalDivider()
-
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                items(visibleTags, key = { it.id }) { tag ->
-                    val willAdd = tag.id in tagsToAdd
-                    val willRemove = tag.id in tagsToRemove
-                    val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(tag.name) },
-                        leadingContent = if (resolved != null) {
-                            {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(resolved)
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        trailingContent = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = willAdd,
-                                    onClick = {
-                                        if (willAdd) {
-                                            tagsToAdd = tagsToAdd - tag.id
-                                        } else {
-                                            tagsToAdd = tagsToAdd + tag.id
-                                            tagsToRemove = tagsToRemove - tag.id
-                                        }
-                                    },
-                                    label = { Text(stringResource(R.string.batch_tag_add)) }
-                                )
-                                FilterChip(
-                                    selected = willRemove,
-                                    onClick = {
-                                        if (willRemove) {
-                                            tagsToRemove = tagsToRemove - tag.id
-                                        } else {
-                                            tagsToRemove = tagsToRemove + tag.id
-                                            tagsToAdd = tagsToAdd - tag.id
-                                        }
-                                    },
-                                    label = { Text(stringResource(R.string.batch_tag_remove)) }
-                                )
-                            }
-                        }
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
-
-@Composable
-private fun TagSheetSearchAndCreateBar(
+internal fun TagSheetSearchAndCreateBar(
     query: String,
     enabled: Boolean,
     onQueryChange: (String) -> Unit,
@@ -677,7 +571,7 @@ private fun TagSheetSearchAndCreateBar(
 }
 
 @Composable
-private fun rememberVisibleTags(tags: List<TagItem>, groupId: Long?, query: String): List<TagItem> =
+internal fun rememberVisibleTags(tags: List<TagItem>, groupId: Long?, query: String): List<TagItem> =
     remember(tags, groupId, query) {
         val name = query.trim()
         tags.filter { tag ->
@@ -685,7 +579,7 @@ private fun rememberVisibleTags(tags: List<TagItem>, groupId: Long?, query: Stri
         }
     }
 
-private class PendingTagCreations(private val scope: CoroutineScope) {
+internal class PendingTagCreations(private val scope: CoroutineScope) {
     private val pending = mutableSetOf<CompletableDeferred<Unit>>()
     var isCommitting by mutableStateOf(false)
         private set

@@ -293,7 +293,7 @@ fun LibraryScreen(
                         onAction = onAction,
                         onEditTags = { taggingFileId = it },
                         onAddToOtherWorkspace = { addToWorkspaceFileIds = listOf(it) },
-                        onRelink = { onNavigate(LibraryNavTarget.RelinkPicker(it)) }
+                        onRelink = onNavigate
                     )
                 }
 
@@ -403,8 +403,8 @@ fun LibraryScreen(
             onCreateOrAttachTag = { name, color, groupId, onComplete ->
                 onAction(LibraryAction.CreateOrAttachTag(name, color, groupId, onComplete))
             },
-            onCommitChanges = { tagIds, timestamps, pageIndices ->
-                onAction(LibraryAction.SetFileTags(file.id, tagIds, timestamps, pageIndices))
+            onCommitChanges = { tagIds, timestamps, pageIndices, childPathsOverride ->
+                onAction(LibraryAction.SetFileTags(file.id, tagIds, timestamps, pageIndices, childPathsOverride))
             }
         )
     }

@@ -1,9 +1,11 @@
 package io.github.blindguesssenior.tasas.ui.viewmodel
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import coil3.SingletonImageLoader
 import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.repository.ColorGroupItem
@@ -14,11 +16,16 @@ import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.TagSorting
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
+import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+import io.github.blindguesssenior.tasas.ui.components.PdfThumbnailCache
 import io.github.blindguesssenior.tasas.ui.screens.LibraryAction
+import io.github.blindguesssenior.tasas.util.ThumbnailDiskCache
+import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import io.github.blindguesssenior.tasas.util.localizedMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -34,12 +41,13 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
@@ -70,7 +78,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val prefsRepo = container.preferencesRepository
     private val backupManager = container.backupManager
     private val syncMutex = container.watchedFolderSyncMutex
-    private val workspaceMutex = Mutex()
+    private val workspaceMutex = container.workspaceMutex
+    private val workspaceInitialized = CompletableDeferred<Unit>()
 
     private val _filter = MutableStateFlow(LibraryFilterState())
     private val _selectedFileIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -88,7 +97,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val workspacesFlow = repo.observeWorkspaces()
         .shareIn(viewModelScope, whileSubscribed, replay = 1)
 
+    val workspaces = workspacesFlow.stateIn(viewModelScope, whileSubscribed, emptyList())
+
     private val activeWorkspaceFlow = container.observeActiveWorkspace(workspacesFlow)
+        .onStart { workspaceInitialized.await() }
         .distinctUntilChanged()
         .shareIn(viewModelScope, whileSubscribed, replay = 1)
 
@@ -145,13 +157,32 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         launchGuarded {
-            workspaceMutex.withLock {
-                val defaultId = repo.ensureDefaultWorkspace()
-                if (prefsRepo.preferences.first().activeWorkspaceId == null) {
-                    prefsRepo.setActiveWorkspaceId(defaultId)
-                }
+            try {
+                workspaceMutex.withLock { applyStartupPreferences() }
+            } finally {
+                workspaceInitialized.complete(Unit)
             }
         }
+    }
+
+    private suspend fun applyStartupPreferences() {
+        if (container.startupWorkspaceApplied.get()) return
+        val defaultId = repo.ensureDefaultWorkspace()
+        val workspaces = repo.observeWorkspaces().first()
+        val prefs = prefsRepo.preferences.first()
+        if (!container.startupWorkspaceApplied.compareAndSet(false, true)) return
+
+        val startupId = prefs.startupWorkspaceId
+        if (startupId != null && workspaces.any { it.id == startupId }) {
+            prefsRepo.setActiveWorkspaceId(startupId)
+        } else {
+            if (startupId != null) prefsRepo.setStartupWorkspaceId(null)
+            if (workspaces.none { it.id == prefs.activeWorkspaceId }) {
+                prefsRepo.setActiveWorkspaceId(defaultId)
+            }
+        }
+        ThumbnailDiskCache.policy = prefs.thumbnailCachePolicy
+        scheduleThumbnailPrune()
     }
 
     fun onLibraryAction(action: LibraryAction) {
@@ -221,6 +252,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         workspaceMutex.withLock {
             val currentActiveWorkspaceId = container.observeActiveWorkspace().first()?.id
             repo.deleteWorkspace(workspaceId).getOrThrow()
+            if (workspaceId == prefsRepo.preferences.first().startupWorkspaceId) {
+                prefsRepo.setStartupWorkspaceId(null)
+            }
             if (workspaceId == currentActiveWorkspaceId) {
                 val fallback = repo.observeWorkspaces().first().firstOrNull()
                 if (fallback != null) switchWorkspace(fallback.id)
@@ -293,6 +327,41 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun setWallpaperTagColors(enabled: Boolean) = launchGuarded { prefsRepo.setWallpaperTagColors(enabled) }
     fun setShowColorGroupNames(enabled: Boolean) = launchGuarded { prefsRepo.setShowColorGroupNames(enabled) }
 
+    fun setStartupWorkspaceId(workspaceId: Long?) = launchGuarded {
+        workspaceMutex.withLock {
+            if (workspaceId == null || repo.observeWorkspaces().first().any { it.id == workspaceId }) {
+                prefsRepo.setStartupWorkspaceId(workspaceId)
+            }
+        }
+    }
+
+    fun setThumbnailCachePolicy(policy: ThumbnailCachePolicy) = launchGuarded {
+        ThumbnailDiskCache.policy = policy
+        prefsRepo.setThumbnailCachePolicy(policy)
+        scheduleThumbnailPrune(force = true)
+    }
+
+    fun clearThumbnailCache(onDone: () -> Unit = {}) = launchGuarded {
+        withContext(Dispatchers.IO) {
+            VideoFrameLoader.clearCache()
+            PdfThumbnailCache.clearCache()
+            ThumbnailDiskCache.clearDisk()
+            val imageLoader = SingletonImageLoader.get(container.appContext)
+            imageLoader.memoryCache?.clear()
+            imageLoader.diskCache?.clear()
+        }
+        showMessage(R.string.msg_thumbnail_cache_cleared)
+        onDone()
+    }
+
+    private fun scheduleThumbnailPrune(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val last = container.lastThumbnailPruneElapsedMs
+        if (!force && last != null && now - last < 15 * 60_000L) return
+        container.lastThumbnailPruneElapsedMs = now
+        launchGuarded { withContext(Dispatchers.IO) { ThumbnailDiskCache.prune() } }
+    }
+
     private fun createColorGroup(action: LibraryAction.CreateColorGroup) = launchGuarded {
         withActiveWorkspace { id ->
             val groupId = repo.createColorGroup(id, action.name, action.colorArgb).getOrThrow()
@@ -300,9 +369,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun importFiles(files: List<File>) = launchGuarded(busy = true) {
+    fun importFiles(files: List<File>, importFoldersAsUnits: Boolean = false) = launchGuarded(busy = true) {
         withActiveWorkspace { id ->
-            val count = repo.importFiles(id, files)
+            val count = repo.importFiles(id, files, importFoldersAsUnits)
             showMessage(R.string.msg_files_imported, count)
         }
     }
@@ -356,7 +425,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 action.fileId,
                 action.orderedTagIds,
                 action.timestampsOverride,
-                action.pageIndicesOverride
+                action.pageIndicesOverride,
+                action.childPathsOverride
             )
             pruneSelectionAfterTagEdit(id)
         }
@@ -391,6 +461,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun onAppResume() = launchGuarded {
+        if (container.startupWorkspaceApplied.get()) scheduleThumbnailPrune()
         if (!syncMutex.tryLock()) return@launchGuarded
         try {
             repo.refreshFileExistence()

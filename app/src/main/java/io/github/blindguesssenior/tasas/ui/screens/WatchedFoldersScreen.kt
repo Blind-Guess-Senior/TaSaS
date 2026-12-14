@@ -3,6 +3,8 @@ package io.github.blindguesssenior.tasas.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
+import io.github.blindguesssenior.tasas.data.repository.WatchedFolderMode
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,6 +54,7 @@ fun WatchedFoldersScreen(
     onSyncNow: () -> Unit,
     onSetEnabled: (Long, Boolean) -> Unit,
     onSetRecursive: (Long, Boolean) -> Unit,
+    onSetWatchMode: (Long, WatchedFolderMode) -> Unit,
     onDelete: (Long) -> Unit
 ) {
     Scaffold(
@@ -118,6 +122,7 @@ fun WatchedFoldersScreen(
                         folder = folder,
                         onSetEnabled = { onSetEnabled(folder.id, it) },
                         onSetRecursive = { onSetRecursive(folder.id, it) },
+                        onSetWatchMode = { onSetWatchMode(folder.id, it) },
                         onDelete = { onDelete(folder.id) }
                     )
                 }
@@ -126,13 +131,16 @@ fun WatchedFoldersScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WatchedFolderCard(
     folder: WatchedFolderEntity,
     onSetEnabled: (Boolean) -> Unit,
     onSetRecursive: (Boolean) -> Unit,
+    onSetWatchMode: (WatchedFolderMode) -> Unit,
     onDelete: () -> Unit
 ) {
+    val mode = WatchedFolderMode.fromCode(folder.watchMode)
     val dirName = File(folder.folderPath).name.ifBlank { folder.folderPath }
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -175,11 +183,29 @@ private fun WatchedFolderCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                FilterChip(
-                    selected = folder.recursive,
-                    onClick = { onSetRecursive(!folder.recursive) },
-                    label = { Text(stringResource(R.string.watched_folders_recursive)) }
-                )
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WatchedFolderMode.entries.forEach { option ->
+                        val label = when (option) {
+                            WatchedFolderMode.FILES -> R.string.watched_folders_mode_files
+                            WatchedFolderMode.FOLDERS -> R.string.watched_folders_mode_folders
+                        }
+                        FilterChip(
+                            selected = mode == option,
+                            onClick = { if (mode != option) onSetWatchMode(option) },
+                            label = { Text(stringResource(label)) }
+                        )
+                    }
+                    if (mode == WatchedFolderMode.FILES) {
+                        FilterChip(
+                            selected = folder.recursive,
+                            onClick = { onSetRecursive(!folder.recursive) },
+                            label = { Text(stringResource(R.string.watched_folders_recursive)) }
+                        )
+                    }
+                }
                 IconButton(onClick = onDelete) {
                     Icon(
                         Icons.Default.Delete,

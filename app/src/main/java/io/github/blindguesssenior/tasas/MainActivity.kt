@@ -49,6 +49,7 @@ import io.github.blindguesssenior.tasas.ui.viewmodel.AutomationViewModel
 import io.github.blindguesssenior.tasas.ui.viewmodel.MainViewModel
 import io.github.blindguesssenior.tasas.ui.viewmodel.SearchViewModel
 import io.github.blindguesssenior.tasas.util.FileActions
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,13 +70,13 @@ private object Routes {
     const val IMPORT_PICKER = "picker/import"
     const val RECOVERY_PICKER = "picker/recovery"
     const val WATCH_PICKER = "picker/watch"
-    const val RELINK_PICKER = "picker/relink/{fileId}"
+    const val RELINK_PICKER = "picker/relink/{fileId}?isDir={isDir}"
     const val SEARCH = "search"
     const val SETTINGS = "settings"
     const val WATCHED_FOLDERS = "automation/watched_folders"
     const val AUTO_TAG = "automation/auto_tag"
 
-    fun relinkPicker(fileId: Long) = "picker/relink/$fileId"
+    fun relinkPicker(fileId: Long, isDirectory: Boolean) = "picker/relink/$fileId?isDir=$isDirectory"
 }
 
 @Composable
@@ -174,7 +175,7 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                                         when (target) {
                                             LibraryNavTarget.ImportPicker -> Routes.IMPORT_PICKER
                                             LibraryNavTarget.RecoveryPicker -> Routes.RECOVERY_PICKER
-                                            is LibraryNavTarget.RelinkPicker -> Routes.relinkPicker(target.fileId)
+                                            is LibraryNavTarget.RelinkPicker -> Routes.relinkPicker(target.fileId, target.isDirectory)
                                             LibraryNavTarget.Search -> Routes.SEARCH
                                             LibraryNavTarget.Settings -> Routes.SETTINGS
                                             LibraryNavTarget.WatchedFolders -> Routes.WATCHED_FOLDERS
@@ -197,24 +198,28 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                             FilePickerScreen(
                                 mode = PickerMode.PICK_DIRECTORY_FOR_RECOVERY,
                                 onNavigateBack = { navController.popBackStack() },
-                                onFilesPicked = {},
                                 onDirectoryPicked = viewModel::recoverMissingFiles
                             )
                         }
 
                         composable(
                             route = Routes.RELINK_PICKER,
-                            arguments = listOf(navArgument("fileId") { type = NavType.LongType })
+                            arguments = listOf(
+                                navArgument("fileId") { type = NavType.LongType },
+                                navArgument("isDir") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                }
+                            )
                         ) { backStackEntry ->
                             val fileId = backStackEntry.arguments?.getLong("fileId") ?: return@composable
+                            val isDirectory = backStackEntry.arguments?.getBoolean("isDir") == true
+                            val relink: (File) -> Unit = { viewModel.onLibraryAction(LibraryAction.RelinkFile(fileId, it)) }
                             FilePickerScreen(
-                                mode = PickerMode.RELINK_SINGLE_FILE,
+                                mode = if (isDirectory) PickerMode.RELINK_SINGLE_DIRECTORY else PickerMode.RELINK_SINGLE_FILE,
                                 onNavigateBack = { navController.popBackStack() },
-                                onFilesPicked = { picked ->
-                                    picked.firstOrNull()?.let {
-                                        viewModel.onLibraryAction(LibraryAction.RelinkFile(fileId, it))
-                                    }
-                                }
+                                onFilesPicked = { picked, _ -> picked.firstOrNull()?.let(relink) },
+                                onDirectoryPicked = relink
                             )
                         }
 
@@ -243,8 +248,10 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                         }
 
                         composable(Routes.SETTINGS) {
+                            val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
                             SettingsScreen(
                                 preferences = preferences,
+                                workspaces = workspaces,
                                 onNavigateBack = { navController.popBackStack() },
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetDynamicColor = viewModel::setDynamicColor,
@@ -252,6 +259,9 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                                 onSetShowColorGroupNames = viewModel::setShowColorGroupNames,
                                 onSetFileTapAction = viewModel::setFileTapAction,
                                 onSetAlwaysAskOpenWith = viewModel::setAlwaysAskOpenWith,
+                                onSetStartupWorkspaceId = viewModel::setStartupWorkspaceId,
+                                onSetThumbnailCachePolicy = viewModel::setThumbnailCachePolicy,
+                                onClearThumbnailCache = viewModel::clearThumbnailCache,
                                 onExportBackup = viewModel::exportDatabaseBackup,
                                 onRestoreBackup = viewModel::restoreDatabaseBackup,
                                 onOpenRecoveryScan = {
@@ -273,6 +283,7 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                                 onSyncNow = automationViewModel::syncWatchedFolders,
                                 onSetEnabled = automationViewModel::setWatchedFolderEnabled,
                                 onSetRecursive = automationViewModel::setWatchedFolderRecursive,
+                                onSetWatchMode = automationViewModel::setWatchedFolderMode,
                                 onDelete = automationViewModel::deleteWatchedFolder
                             )
                         }
@@ -281,7 +292,6 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                             FilePickerScreen(
                                 mode = PickerMode.PICK_DIRECTORY_FOR_WATCH,
                                 onNavigateBack = { navController.popBackStack() },
-                                onFilesPicked = {},
                                 onDirectoryPicked = viewModel::addWatchedFolder
                             )
                         }
