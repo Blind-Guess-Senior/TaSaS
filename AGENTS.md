@@ -60,7 +60,7 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `WatchedFoldersScreen.kt`, `AutoTagScreen.kt`, `SettingsScreen.kt`, `PermissionScreen.kt`.
 
 ### Shared UI Components, Theme & Utils
-- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`, `resolveActiveFolderChildPath`), `FileTagSheets.kt` (`SingleFileTagSheet` and shared helpers), `BatchTagSheet.kt`, `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PdfPagePickerDialog.kt`, `FolderChildFilePickerDialog.kt` (root-scoped file selection), `HsvColorPicker.kt`.
+- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`, `resolveActiveFolderChildPath`), `FileTagSheets.kt` (`SingleFileTagSheet` and shared helpers), `BatchTagSheet.kt`, `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PdfPagePickerDialog.kt`, `FolderChildFilePickerDialog.kt` (root-scoped file selection), `FolderOpenChooserDialog.kt`, `HsvColorPicker.kt`.
 - `ui/theme/` — `Theme.kt`, `TagColorResolver.kt` (Compose `Color`/`ColorScheme` resolution for the 5 built-in wallpaper slots + custom colors).
 - `util/` — `ThumbnailDecodeCache.kt` (shared 3-permit bounded decode cache + in-flight deduplication + negative cache), `ThumbnailDiskCache.kt` (local video/PDF thumbnail persistence, retention policy, and size cap), `VideoFrameLoader.kt`, `SoftwareVideoFrameDecoder.kt` (direct `MediaExtractor` + `MediaCodec` software fallback with 8-bit/P010 downsampled YUV→ARGB and luma checks), `FileActions.kt`, `LocalizedMessageException.kt`.
 
@@ -89,4 +89,4 @@ Run full unit tests and debug APK assembly:
 nix develop --command gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`, `VideoFrameDecodeTest`, `ThumbnailDiskCacheTest`).
+Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`, `VideoFrameDecodeTest`, `ThumbnailDiskCacheTest`, `FileActionsTest`).

@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.util
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -97,12 +98,28 @@ object FileActions {
         }.getOrDefault(false)
     }
 
-    fun openFolderExternally(context: Context, folderPath: String, alwaysAsk: Boolean = false): Boolean {
+    data class FolderOpenTarget(
+        val packageName: String,
+        val component: ComponentName,
+        val label: String,
+        val intent: Intent
+    )
+
+    sealed interface FolderOpenResult {
+        data object Opened : FolderOpenResult
+        data object NoAppFound : FolderOpenResult
+        data class ChooseApp(
+            val folderName: String,
+            val targets: List<FolderOpenTarget>
+        ) : FolderOpenResult
+    }
+
+    fun resolveFolderOpenTargets(context: Context, folderPath: String): List<FolderOpenTarget> {
         val folder = File(folderPath)
-        if (!folder.isDirectory) return false
+        if (!folder.isDirectory) return emptyList()
 
         val canonicalFolder = runCatching { folder.canonicalFile }.getOrDefault(folder.absoluteFile)
-        val (volumeId, relativePath) = resolveStorageVolumeLocation(context, canonicalFolder) ?: return false
+        val (volumeId, relativePath) = resolveStorageVolumeLocation(context, canonicalFolder) ?: return emptyList()
         val isRoot = relativePath.isEmpty()
         val safUri = if (isRoot) {
             DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, volumeId)
@@ -118,32 +135,71 @@ object FileActions {
         val pathUriString = canonicalFolder.toURI().toString()
         val pm = context.packageManager
         val mimeCandidates = listOf(primaryMime, "resource/folder", MimeUtils.MIME_DIRECTORY)
+        val targetsByPackage = LinkedHashMap<String, FolderOpenTarget>()
 
         for (mime in mimeCandidates) {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(safUri, mime)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val matches = pm.queryIntentActivities(intent, 0)
-            if (matches.isEmpty()) continue
-
-            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, safUri)
-            intent.putExtra("org.openintents.extra.ABSOLUTE_PATH", canonicalFolder.path)
-            for (info in matches) {
-                val pkg = info.activityInfo?.packageName
-                if (!pkg.isNullOrEmpty()) {
-                    intent.putExtra("$pkg.extra.PATH_URI", pathUriString)
+            val probe = Intent(Intent.ACTION_VIEW).setDataAndType(safUri, mime)
+            for (info in pm.queryIntentActivities(probe, 0)) {
+                val activityInfo = info.activityInfo ?: continue
+                val pkg = activityInfo.packageName
+                if (pkg.isNullOrEmpty() || pkg == context.packageName || pkg in targetsByPackage) continue
+                val component = ComponentName(pkg, activityInfo.name)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setComponent(component)
+                    setDataAndType(safUri, mime)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, safUri)
+                    putExtra("org.openintents.extra.ABSOLUTE_PATH", canonicalFolder.path)
+                    putExtra("$pkg.extra.PATH_URI", pathUriString)
                 }
+                val label = runCatching { info.loadLabel(pm).toString() }.getOrNull().orEmpty().ifBlank { pkg }
+                targetsByPackage[pkg] = FolderOpenTarget(pkg, component, label, intent)
             }
-
-            val launchIntent = if (alwaysAsk) {
-                Intent.createChooser(intent, folder.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            } else {
-                intent
-            }
-            if (runCatching { context.startActivity(launchIntent) }.isSuccess) return true
         }
-        return false
+        return targetsByPackage.values.toList()
+    }
+
+    fun openFolderExternally(
+        context: Context,
+        folderPath: String,
+        alwaysAsk: Boolean = false
+    ): FolderOpenResult {
+        val targets = resolveFolderOpenTargets(context, folderPath)
+        if (targets.isEmpty()) return FolderOpenResult.NoAppFound
+        if (targets.size == 1) {
+            return if (launchFolderOpenTarget(context, targets.first())) {
+                FolderOpenResult.Opened
+            } else {
+                FolderOpenResult.NoAppFound
+            }
+        }
+
+        if (!alwaysAsk) {
+            val savedPkg = context.getSharedPreferences(FOLDER_OPENER_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_DEFAULT_FOLDER_PKG, null)
+            val preferred = savedPkg?.let { pkg -> targets.firstOrNull { it.packageName == pkg } }
+            if (preferred != null && launchFolderOpenTarget(context, preferred)) {
+                return FolderOpenResult.Opened
+            }
+        }
+
+        val folderName = File(folderPath).name.ifEmpty { folderPath }
+        return FolderOpenResult.ChooseApp(folderName, targets)
+    }
+
+    fun launchFolderOpenTarget(
+        context: Context,
+        target: FolderOpenTarget,
+        rememberAsDefault: Boolean = false
+    ): Boolean {
+        val launched = runCatching { context.startActivity(target.intent) }.isSuccess
+        if (launched && rememberAsDefault) {
+            context.getSharedPreferences(FOLDER_OPENER_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_DEFAULT_FOLDER_PKG, target.packageName)
+                .apply()
+        }
+        return launched
     }
 
     private fun resolveStorageVolumeLocation(context: Context, canonicalFolder: File): Pair<String, String>? {
@@ -173,6 +229,8 @@ object FileActions {
     }
 
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    private const val FOLDER_OPENER_PREFS = "tasas_folder_opener"
+    private const val KEY_DEFAULT_FOLDER_PKG = "default_pkg"
 
     fun shareFile(context: Context, filePath: String, mimeType: String): Boolean {
         val file = File(filePath)

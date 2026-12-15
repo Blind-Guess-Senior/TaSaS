@@ -67,6 +67,7 @@ import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.ui.components.FileMetadataText
 import io.github.blindguesssenior.tasas.ui.components.FileNameText
 import io.github.blindguesssenior.tasas.ui.components.FileThumbnail
+import io.github.blindguesssenior.tasas.ui.components.FolderOpenChooserDialog
 import io.github.blindguesssenior.tasas.ui.components.MatchModeBar
 import io.github.blindguesssenior.tasas.ui.components.TagFilterChip
 import io.github.blindguesssenior.tasas.ui.components.TagPillsRow
@@ -101,6 +102,7 @@ fun SearchScreen(
     val colorScheme = MaterialTheme.colorScheme
     val groupsById = remember(workspaceColorGroups) { workspaceColorGroups.associateBy { it.id } }
     var showColorGroupMenu by remember { mutableStateOf(false) }
+    var pendingFolderChoice by remember { mutableStateOf<FileActions.FolderOpenResult.ChooseApp?>(null) }
 
     val colorGroupFilterEnabled = !searchState.searchAllWorkspaces && workspaceColorGroups.isNotEmpty()
     LaunchedEffect(colorGroupFilterEnabled) {
@@ -456,8 +458,14 @@ fun SearchScreen(
                                 if (hit.file.isMissing) {
                                     Toast.makeText(context, R.string.file_missing_suffix, Toast.LENGTH_SHORT).show()
                                 } else if (hit.file.isDirectory) {
-                                    if (!FileActions.openFolderExternally(context, hit.file.filePath, alwaysAskOpenWith)) {
-                                        Toast.makeText(context, R.string.err_no_folder_app, Toast.LENGTH_SHORT).show()
+                                    when (val result = FileActions.openFolderExternally(context, hit.file.filePath, alwaysAskOpenWith)) {
+                                        FileActions.FolderOpenResult.Opened -> Unit
+                                        FileActions.FolderOpenResult.NoAppFound -> {
+                                            Toast.makeText(context, R.string.err_no_folder_app, Toast.LENGTH_SHORT).show()
+                                        }
+                                        is FileActions.FolderOpenResult.ChooseApp -> {
+                                            pendingFolderChoice = result
+                                        }
                                     }
                                 } else {
                                     FileActions.openWithDefaultApp(
@@ -473,5 +481,13 @@ fun SearchScreen(
                 }
             }
         }
+    }
+
+    pendingFolderChoice?.let { choice ->
+        FolderOpenChooserDialog(
+            choice = choice,
+            allowRememberDefault = !alwaysAskOpenWith,
+            onDismiss = { pendingFolderChoice = null }
+        )
     }
 }

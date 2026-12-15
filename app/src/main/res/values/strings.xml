@@ -231,6 +231,7 @@
     <string name="err_color_group_not_found">Tag group not found</string>
     <string name="err_tag_name_empty">Tag name cannot be empty</string>
     <string name="err_invalid_folder">Invalid folder</string>
+    <string name="folder_open_remember_choice">Always use selected app for folders</string>
     <string name="err_rule_name_empty">Rule name cannot be empty</string>
     <string name="err_relink_file_missing">Selected file does not exist</string>
     <string name="err_relink_path_conflict">A file at this path is already managed</string>
