@@ -1,0 +1,5 @@
+v0.5.0:
+- Manage folders as units (import as folders or files, bind tags to relative child files, external folder app chooser with default-app memory; DB v5)
+- Add Folder Sync modes: File mode (optional recursion) and Folder mode (direct subfolders as units)
+- Add persistent disk thumbnail cache for video/PDF previews & tagged video frames with retention policy and cache clearing
+- Add startup workspace preference and default tag sheets to half-screen
