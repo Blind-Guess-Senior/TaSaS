@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -100,38 +101,78 @@ object FileActions {
         val folder = File(folderPath)
         if (!folder.isDirectory) return false
 
-        fun open(uri: Uri, mimeType: String): Boolean {
+        val canonicalFolder = runCatching { folder.canonicalFile }.getOrDefault(folder.absoluteFile)
+        val (volumeId, relativePath) = resolveStorageVolumeLocation(context, canonicalFolder) ?: return false
+        val isRoot = relativePath.isEmpty()
+        val safUri = if (isRoot) {
+            DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, volumeId)
+        } else {
+            DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "$volumeId:$relativePath")
+        }
+        val primaryMime = if (isRoot) {
+            DocumentsContract.Root.MIME_TYPE_ITEM
+        } else {
+            DocumentsContract.Document.MIME_TYPE_DIR
+        }
+
+        val pathUriString = canonicalFolder.toURI().toString()
+        val pm = context.packageManager
+        val mimeCandidates = listOf(primaryMime, "resource/folder", MimeUtils.MIME_DIRECTORY)
+
+        for (mime in mimeCandidates) {
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                setDataAndType(safUri, mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            val matches = pm.queryIntentActivities(intent, 0)
+            if (matches.isEmpty()) continue
+
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, safUri)
+            intent.putExtra("org.openintents.extra.ABSOLUTE_PATH", canonicalFolder.path)
+            for (info in matches) {
+                val pkg = info.activityInfo?.packageName
+                if (!pkg.isNullOrEmpty()) {
+                    intent.putExtra("$pkg.extra.PATH_URI", pathUriString)
+                }
+            }
+
             val launchIntent = if (alwaysAsk) {
-                if (intent.resolveActivity(context.packageManager) == null) return false
                 Intent.createChooser(intent, folder.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             } else {
                 intent
             }
-            return runCatching { context.startActivity(launchIntent) }.isSuccess
+            if (runCatching { context.startActivity(launchIntent) }.isSuccess) return true
         }
-
-        val documentMimeType = DocumentsContract.Document.MIME_TYPE_DIR
-        val relativePath = runCatching {
-            val externalRoot = Environment.getExternalStorageDirectory().canonicalFile.toPath()
-            val folderLocation = folder.canonicalFile.toPath()
-            folderLocation.takeIf { it.startsWith(externalRoot) }?.let { externalRoot.relativize(it).toString() }
-        }.getOrNull()
-        if (relativePath != null) {
-            val documentUri = DocumentsContract.buildDocumentUri(
-                "com.android.externalstorage.documents", "primary:$relativePath"
-            )
-            if (open(documentUri, documentMimeType)) return true
-        }
-
-        val providerUri = runCatching {
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", folder)
-        }.getOrNull() ?: return false
-        return open(providerUri, "resource/folder") || open(providerUri, documentMimeType)
+        return false
     }
+
+    private fun resolveStorageVolumeLocation(context: Context, canonicalFolder: File): Pair<String, String>? {
+        val folderPath = canonicalFolder.toPath()
+        val storageManager = context.getSystemService(StorageManager::class.java)
+        val volume = runCatching { storageManager?.getStorageVolume(canonicalFolder) }.getOrNull()
+        val volumeRoot = volume?.directory?.let { runCatching { it.canonicalFile }.getOrDefault(it) }
+        val volumeId = when {
+            volume == null -> null
+            volume.isPrimary -> "primary"
+            else -> volume.uuid
+        }
+        if (volumeRoot != null && !volumeId.isNullOrEmpty()) {
+            val rootPath = volumeRoot.toPath()
+            if (folderPath.startsWith(rootPath)) {
+                val rel = rootPath.relativize(folderPath).toString().replace(File.separatorChar, '/')
+                return volumeId to rel
+            }
+        }
+
+        val primaryRoot = runCatching { Environment.getExternalStorageDirectory().canonicalFile }.getOrNull()
+            ?: return null
+        val primaryRootPath = primaryRoot.toPath()
+        if (!folderPath.startsWith(primaryRootPath)) return null
+        val rel = primaryRootPath.relativize(folderPath).toString().replace(File.separatorChar, '/')
+        return "primary" to rel
+    }
+
+    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
     fun shareFile(context: Context, filePath: String, mimeType: String): Boolean {
         val file = File(filePath)
