@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.StrictMode
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
@@ -119,36 +120,65 @@ object FileActions {
         if (!folder.isDirectory) return emptyList()
 
         val canonicalFolder = runCatching { folder.canonicalFile }.getOrDefault(folder.absoluteFile)
-        val (volumeId, relativePath) = resolveStorageVolumeLocation(context, canonicalFolder) ?: return emptyList()
-        val isRoot = relativePath.isEmpty()
-        val safUri = if (isRoot) {
-            DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, volumeId)
+        val fileUri = Uri.fromFile(canonicalFolder)
+        val volumeLocation = resolveStorageVolumeLocation(context, canonicalFolder)
+        val safUri: Uri?
+        val primaryMime: String?
+        if (volumeLocation != null) {
+            val (volumeId, relativePath) = volumeLocation
+            val isRoot = relativePath.isEmpty()
+            safUri = if (isRoot) {
+                DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, volumeId)
+            } else {
+                DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "$volumeId:$relativePath")
+            }
+            primaryMime = if (isRoot) {
+                DocumentsContract.Root.MIME_TYPE_ITEM
+            } else {
+                DocumentsContract.Document.MIME_TYPE_DIR
+            }
         } else {
-            DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "$volumeId:$relativePath")
+            safUri = null
+            primaryMime = null
         }
-        val primaryMime = if (isRoot) {
-            DocumentsContract.Root.MIME_TYPE_ITEM
-        } else {
-            DocumentsContract.Document.MIME_TYPE_DIR
+
+        val pm = context.packageManager
+        val wildcardComponents = HashSet<ComponentName>()
+        for (probeUri in listOfNotNull(safUri, fileUri)) {
+            val wildcardProbe = Intent(Intent.ACTION_VIEW).setDataAndType(probeUri, WILDCARD_PROBE_MIME)
+            for (info in pm.queryIntentActivities(wildcardProbe, 0)) {
+                val activityInfo = info.activityInfo ?: continue
+                if (!activityInfo.packageName.isNullOrEmpty() && !activityInfo.name.isNullOrEmpty()) {
+                    wildcardComponents.add(ComponentName(activityInfo.packageName, activityInfo.name))
+                }
+            }
         }
 
         val pathUriString = canonicalFolder.toURI().toString()
-        val pm = context.packageManager
-        val mimeCandidates = listOf(primaryMime, "resource/folder", MimeUtils.MIME_DIRECTORY)
+        val probes = buildList {
+            if (safUri != null && primaryMime != null) add(safUri to primaryMime)
+            add(fileUri to "resource/folder")
+            add(fileUri to MimeUtils.MIME_DIRECTORY)
+            if (safUri != null) {
+                add(safUri to "resource/folder")
+                add(safUri to MimeUtils.MIME_DIRECTORY)
+            }
+        }
         val targetsByPackage = LinkedHashMap<String, FolderOpenTarget>()
 
-        for (mime in mimeCandidates) {
-            val probe = Intent(Intent.ACTION_VIEW).setDataAndType(safUri, mime)
+        for ((probeUri, probeMime) in probes) {
+            val probe = Intent(Intent.ACTION_VIEW).setDataAndType(probeUri, probeMime)
             for (info in pm.queryIntentActivities(probe, 0)) {
                 val activityInfo = info.activityInfo ?: continue
                 val pkg = activityInfo.packageName
                 if (pkg.isNullOrEmpty() || pkg == context.packageName || pkg in targetsByPackage) continue
                 val component = ComponentName(pkg, activityInfo.name)
+                if (component in wildcardComponents) continue
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setComponent(component)
-                    setDataAndType(safUri, mime)
+                    setDataAndType(probeUri, probeMime)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, safUri)
+                    if (safUri != null) putExtra(DocumentsContract.EXTRA_INITIAL_URI, safUri)
                     putExtra("org.openintents.extra.ABSOLUTE_PATH", canonicalFolder.path)
                     putExtra("$pkg.extra.PATH_URI", pathUriString)
                 }
@@ -192,7 +222,17 @@ object FileActions {
         target: FolderOpenTarget,
         rememberAsDefault: Boolean = false
     ): Boolean {
-        val launched = runCatching { context.startActivity(target.intent) }.isSuccess
+        val launched = if (target.intent.data?.scheme == "file") {
+            val previousPolicy = StrictMode.getVmPolicy()
+            try {
+                StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
+                runCatching { context.startActivity(target.intent) }.isSuccess
+            } finally {
+                StrictMode.setVmPolicy(previousPolicy)
+            }
+        } else {
+            runCatching { context.startActivity(target.intent) }.isSuccess
+        }
         if (launched && rememberAsDefault) {
             context.getSharedPreferences(FOLDER_OPENER_PREFS, Context.MODE_PRIVATE)
                 .edit()
@@ -229,6 +269,7 @@ object FileActions {
     }
 
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    private const val WILDCARD_PROBE_MIME = "tasas/wildcard-probe"
     private const val FOLDER_OPENER_PREFS = "tasas_folder_opener"
     private const val KEY_DEFAULT_FOLDER_PKG = "default_pkg"
 

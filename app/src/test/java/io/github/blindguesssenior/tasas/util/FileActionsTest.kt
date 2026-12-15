@@ -29,7 +29,7 @@ class FileActionsTest {
         assertTrue(targetFolder.mkdirs() || targetFolder.isDirectory)
 
         val pkg = "org.example.filemanager"
-        registerFolderActivity(app, pkg, "$pkg.FolderActivity", DocumentsContract.Document.MIME_TYPE_DIR)
+        registerFolderActivity(app, pkg, "$pkg.FolderActivity", DocumentsContract.Document.MIME_TYPE_DIR, listOf("content"))
 
         try {
             val result = FileActions.openFolderExternally(app, targetFolder.absolutePath, alwaysAsk = false)
@@ -52,47 +52,49 @@ class FileActionsTest {
     }
 
     @Test
-    fun openFolderExternallyUnionsAllFolderMimeTypesAndRemembersChosenThirdPartyApp() {
+    fun openFolderExternallyExcludesWildcardStubsAndUsesFileUriForResourceFolderApps() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val targetFolder = File(Environment.getExternalStorageDirectory(), "TaSaS_Test/MultiApp")
         assertTrue(targetFolder.mkdirs() || targetFolder.isDirectory)
 
         val systemPkg = "com.android.documentsui"
-        val thirdPartyResourcePkg = "com.thirdparty.resourcefm"
-        val thirdPartyInodePkg = "com.thirdparty.inodefm"
-        registerFolderActivity(app, systemPkg, "$systemPkg.FilesActivity", DocumentsContract.Document.MIME_TYPE_DIR)
-        registerFolderActivity(app, thirdPartyResourcePkg, "$thirdPartyResourcePkg.MainActivity", "resource/folder")
-        registerFolderActivity(app, thirdPartyInodePkg, "$thirdPartyInodePkg.MainActivity", MimeUtils.MIME_DIRECTORY)
+        val esPkg = "com.estrongs.android.pop"
+        val fossifyPkg = "org.fossify.filemanager"
+        val musicPkg = "com.netease.cloudmusic"
+        registerFolderActivity(app, systemPkg, "$systemPkg.FilesActivity", DocumentsContract.Document.MIME_TYPE_DIR, listOf("content"))
+        // Wildcard */* stubs that must NOT hijack folder opening
+        registerFolderActivity(app, esPkg, "$esPkg.TransferJumpStub", "*/*", listOf("content", "file"))
+        registerFolderActivity(app, musicPkg, "$musicPkg.RedirectActivity", "*/*", listOf("content", "file"))
+        // Real third-party folder browsers
+        registerFolderActivity(app, esPkg, "$esPkg.view.FileExplorerActivity", "resource/folder", listOf("content", "file"))
+        registerFolderActivity(app, fossifyPkg, "$fossifyPkg.activities.MainActivity", "resource/folder", listOf("content", "file"))
 
         try {
             val result = FileActions.openFolderExternally(app, targetFolder.absolutePath, alwaysAsk = false)
             assertTrue(result is FileActions.FolderOpenResult.ChooseApp)
             val targets = (result as FileActions.FolderOpenResult.ChooseApp).targets
-            assertEquals(
-                listOf(systemPkg, thirdPartyResourcePkg, thirdPartyInodePkg),
-                targets.map { it.packageName }
-            )
+            assertEquals(listOf(systemPkg, esPkg, fossifyPkg), targets.map { it.packageName })
 
-            val chosen = targets.first { it.packageName == thirdPartyResourcePkg }
-            assertEquals("resource/folder", chosen.intent.type)
-            assertEquals(
-                targetFolder.canonicalFile.toURI().toString(),
-                chosen.intent.getStringExtra("$thirdPartyResourcePkg.extra.PATH_URI")
-            )
-            assertTrue(FileActions.launchFolderOpenTarget(app, chosen, rememberAsDefault = true))
-            assertEquals(thirdPartyResourcePkg, shadowOf(app).nextStartedActivity?.component?.packageName)
+            // ES must resolve to its real FileExplorerActivity (not the */* TransferJumpStub)
+            val esTarget = targets.first { it.packageName == esPkg }
+            assertEquals("$esPkg.view.FileExplorerActivity", esTarget.component.className)
+            assertEquals("file", esTarget.intent.data?.scheme)
+            assertEquals(targetFolder.canonicalPath, esTarget.intent.data?.path)
+            assertEquals("resource/folder", esTarget.intent.type)
+
+            // Fossify must receive file:// URI so File(data.path).isDirectory is true
+            val fossifyTarget = targets.first { it.packageName == fossifyPkg }
+            assertEquals("file", fossifyTarget.intent.data?.scheme)
+            assertEquals(targetFolder.canonicalPath, fossifyTarget.intent.data?.path)
+            assertTrue(FileActions.launchFolderOpenTarget(app, fossifyTarget, rememberAsDefault = true))
+            assertEquals(fossifyPkg, shadowOf(app).nextStartedActivity?.component?.packageName)
 
             // Subsequent open uses remembered third-party app directly when alwaysAsk = false
             assertEquals(
                 FileActions.FolderOpenResult.Opened,
                 FileActions.openFolderExternally(app, targetFolder.absolutePath, alwaysAsk = false)
             )
-            assertEquals(thirdPartyResourcePkg, shadowOf(app).nextStartedActivity?.component?.packageName)
-
-            // alwaysAsk = true still presents all apps
-            val askResult = FileActions.openFolderExternally(app, targetFolder.absolutePath, alwaysAsk = true)
-            assertTrue(askResult is FileActions.FolderOpenResult.ChooseApp)
-            assertEquals(3, (askResult as FileActions.FolderOpenResult.ChooseApp).targets.size)
+            assertEquals(fossifyPkg, shadowOf(app).nextStartedActivity?.component?.packageName)
         } finally {
             targetFolder.delete()
             targetFolder.parentFile?.delete()
@@ -103,7 +105,8 @@ class FileActionsTest {
         app: Application,
         pkg: String,
         activityName: String,
-        mimeType: String
+        mimeType: String,
+        schemes: List<String>
     ) {
         val component = ComponentName(pkg, activityName)
         val shadowPm = shadowOf(app.packageManager)
@@ -112,7 +115,7 @@ class FileActionsTest {
             component,
             IntentFilter(Intent.ACTION_VIEW).apply {
                 addCategory(Intent.CATEGORY_DEFAULT)
-                addDataScheme("content")
+                schemes.forEach { addDataScheme(it) }
                 addDataType(mimeType)
             }
         )

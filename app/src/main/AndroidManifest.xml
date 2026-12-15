@@ -24,6 +24,22 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:mimeType="inode/directory" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="tasas/wildcard-probe" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="file" android:mimeType="resource/folder" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="file" android:mimeType="inode/directory" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="file" android:mimeType="tasas/wildcard-probe" />
+        </intent>
     </queries>
 
     <application
