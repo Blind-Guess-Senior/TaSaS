@@ -42,41 +42,43 @@ class UserPreferencesRepository(private val context: Context) {
         val TAG_BAR_EXPANDED = booleanPreferencesKey("tag_bar_expanded")
     }
 
-    val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
-        UserPreferences(
-            activeWorkspaceId = prefs[Keys.ACTIVE_WORKSPACE_ID],
-            viewMode = prefs[Keys.VIEW_MODE]
-                ?.let { runCatching { ViewMode.valueOf(it) }.getOrNull() }
-                ?: ViewMode.LIST,
-            sortOrder = prefs[Keys.SORT_ORDER]
-                ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
-                ?: SortOrder.ADDED_DESC,
-            themeMode = prefs[Keys.THEME_MODE]
-                ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-                ?: ThemeMode.SYSTEM,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
-            fileTapAction = prefs[Keys.FILE_TAP_ACTION]
-                ?.let { runCatching { FileTapAction.valueOf(it) }.getOrNull() }
-                ?: FileTapAction.EDIT_TAGS,
-            alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: false,
-            keepAndroidOpenDismissed = prefs[Keys.KEEP_ANDROID_OPEN_DISMISSED] ?: false,
-            tagSortOrder = prefs[Keys.TAG_SORT_ORDER]
-                ?.let { runCatching { TagSortOrder.valueOf(it) }.getOrNull() }
-                ?: TagSortOrder.NAME_ASC,
-            tagGroupByColor = prefs[Keys.TAG_GROUP_BY_COLOR] ?: false,
-            collapsedTagGroupIds = prefs[Keys.COLLAPSED_TAG_GROUP_IDS]
-                ?.mapNotNull { it.toLongOrNull() }
-                ?.toSet()
-                ?: emptySet(),
-            wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: false,
-            showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: false,
-            tagBarExpanded = prefs[Keys.TAG_BAR_EXPANDED] ?: false,
-            startupWorkspaceId = prefs[Keys.STARTUP_WORKSPACE_ID],
-            thumbnailCachePolicy = ThumbnailCachePolicy.entries
-                .firstOrNull { it.name == prefs[Keys.THUMBNAIL_CACHE_POLICY] }
-                ?: ThumbnailCachePolicy.ALWAYS
-        )
-    }
+    private val defaults = UserPreferences()
+
+    val preferences: Flow<UserPreferences> = context.dataStore.data.map(::fromPreferences)
+
+    internal fun fromPreferences(prefs: Preferences): UserPreferences = UserPreferences(
+        activeWorkspaceId = prefs[Keys.ACTIVE_WORKSPACE_ID] ?: defaults.activeWorkspaceId,
+        viewMode = prefs[Keys.VIEW_MODE]
+            ?.let { runCatching { ViewMode.valueOf(it) }.getOrNull() }
+            ?: defaults.viewMode,
+        sortOrder = prefs[Keys.SORT_ORDER]
+            ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
+            ?: defaults.sortOrder,
+        themeMode = prefs[Keys.THEME_MODE]
+            ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: defaults.themeMode,
+        dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: defaults.dynamicColor,
+        fileTapAction = prefs[Keys.FILE_TAP_ACTION]
+            ?.let { runCatching { FileTapAction.valueOf(it) }.getOrNull() }
+            ?: defaults.fileTapAction,
+        alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: defaults.alwaysAskOpenWith,
+        keepAndroidOpenDismissed = prefs[Keys.KEEP_ANDROID_OPEN_DISMISSED] ?: defaults.keepAndroidOpenDismissed,
+        tagSortOrder = prefs[Keys.TAG_SORT_ORDER]
+            ?.let { runCatching { TagSortOrder.valueOf(it) }.getOrNull() }
+            ?: defaults.tagSortOrder,
+        tagGroupByColor = prefs[Keys.TAG_GROUP_BY_COLOR] ?: defaults.tagGroupByColor,
+        collapsedTagGroupIds = prefs[Keys.COLLAPSED_TAG_GROUP_IDS]
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            ?: defaults.collapsedTagGroupIds,
+        wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: defaults.wallpaperTagColors,
+        showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: defaults.showColorGroupNames,
+        tagBarExpanded = prefs[Keys.TAG_BAR_EXPANDED] ?: defaults.tagBarExpanded,
+        startupWorkspaceId = prefs[Keys.STARTUP_WORKSPACE_ID] ?: defaults.startupWorkspaceId,
+        thumbnailCachePolicy = ThumbnailCachePolicy.entries
+            .firstOrNull { it.name == prefs[Keys.THUMBNAIL_CACHE_POLICY] }
+            ?: defaults.thumbnailCachePolicy
+    )
 
     suspend fun setActiveWorkspaceId(workspaceId: Long) {
         context.dataStore.edit { it[Keys.ACTIVE_WORKSPACE_ID] = workspaceId }

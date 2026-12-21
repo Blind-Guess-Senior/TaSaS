@@ -3,6 +3,7 @@ package io.github.blindguesssenior.tasas.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -66,6 +67,7 @@ class ViewModelStateTest {
         val workspace = repo.ensureDefaultWorkspace()
         val groupId = repo.createColorGroup(workspace, "Focus", 0xFF1565C0.toInt()).getOrThrow()
         val prefs = container.preferencesRepository
+        assertEquals(UserPreferences(), prefs.fromPreferences(emptyPreferences()))
         prefs.setActiveWorkspaceId(workspace)
 
         assertEquals(FileTapAction.EDIT_TAGS, UserPreferences().fileTapAction)
