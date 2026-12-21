@@ -15,6 +15,7 @@ import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,7 +32,10 @@ class AppContainer(val appContext: Context) {
     val repository: TaSaSRepository = TaSaSRepository(coordinator)
     val backupManager: DatabaseBackupManager = DatabaseBackupManager(appContext, coordinator)
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun close() {
+        scope.cancel()
         coordinator.close()
     }
     internal val workspaceMutex = Mutex()
@@ -41,7 +45,7 @@ class AppContainer(val appContext: Context) {
 
     init {
         ThumbnailDiskCache.init(appContext)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        scope.launch {
             preferencesRepository.preferences.map { it.thumbnailCachePolicy }.distinctUntilChanged().collect { policy ->
                 ThumbnailDiskCache.policy = policy
             }

@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -55,7 +57,7 @@ internal fun ensureSoftwareBitmap(
         src
     }
 
-    if (bmp.width > maxWidth * 2 || bmp.height > maxHeight * 2) {
+    if (bmp.width > maxWidth || bmp.height > maxHeight) {
         val scale = minOf(
             maxWidth.toFloat() / bmp.width.coerceAtLeast(1),
             maxHeight.toFloat() / bmp.height.coerceAtLeast(1)
@@ -71,12 +73,34 @@ internal fun ensureSoftwareBitmap(
     return bmp
 }
 
+internal fun computeCoverSampleSize(srcW: Int, srcH: Int, maxW: Int, maxH: Int): Int {
+    val safeW = maxW.coerceAtLeast(1)
+    val safeH = maxH.coerceAtLeast(1)
+    var inSampleSize = 1
+    while (srcW / (inSampleSize * 2) >= safeW &&
+        srcH / (inSampleSize * 2) >= safeH
+    ) {
+        inSampleSize *= 2
+    }
+    return inSampleSize
+}
+
+internal fun decodeSampledCover(bytes: ByteArray, maxWidth: Int, maxHeight: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = computeCoverSampleSize(bounds.outWidth, bounds.outHeight, maxWidth, maxHeight)
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+}
+
 /**
  * Passive video thumbnail loader backed by ParcelFileDescriptor + MediaMetadataRetriever
  * with explicit ARGB_8888 BitmapParams, near-black intro avoidance for default thumbnails,
- * interactive session gating to avoid decoder contention with the frame picker, and a direct
- * MediaExtractor + MediaCodec fallback when MediaCodecList XML limits or hardware glitches
- * reject a stream (e.g., 4K HEVC on mid-range SoCs).
+ * cooperative interactive session gating to avoid decoder contention with the frame picker,
+ * and a hardened MediaExtractor + MediaCodec fallback.
  */
 object VideoFrameLoader {
     private val interactiveSessions = MutableStateFlow(0)
@@ -84,6 +108,8 @@ object VideoFrameLoader {
     fun enterInteractive() = interactiveSessions.update { it + 1 }
 
     fun exitInteractive() = interactiveSessions.update { (it - 1).coerceAtLeast(0) }
+
+    private fun isInteractive(): Boolean = interactiveSessions.value > 0
 
     private val cache = ThumbnailDecodeCache(
         maxSizeKiB = 32 * 1024,
@@ -93,6 +119,10 @@ object VideoFrameLoader {
 
     fun clearCache() = cache.clear()
 
+    /**
+     * Memory-only lookup safe for Compose composition. Returns null if [lastModified] <= 0
+     * to avoid synchronous filesystem stat() calls on the Main thread.
+     */
     fun getCached(
         filePath: String,
         timestampMs: Long?,
@@ -100,6 +130,7 @@ object VideoFrameLoader {
         maxHeight: Int = 360,
         lastModified: Long = 0L
     ): Bitmap? {
+        if (lastModified <= 0L) return null
         return cache.get(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified))
     }
 
@@ -109,8 +140,8 @@ object VideoFrameLoader {
         maxWidth: Int = 360,
         maxHeight: Int = 360,
         lastModified: Long = 0L
-    ): Bitmap? {
-        return cache.getCachedOnly(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified))
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        cache.getCachedOnly(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified))
     }
 
     fun putCached(
@@ -135,7 +166,15 @@ object VideoFrameLoader {
         val file = File(filePath)
         val key = cacheKey(file, timestampMs, maxWidth, maxHeight, lastModified)
         cache.getOrDecode(key, useCache = true) {
-            decodeVideoFrame(file, timestampMs, maxWidth, maxHeight)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                interactiveSessions.first { it == 0 }
+                val bmp = decodeVideoFrame(file, timestampMs, maxWidth, maxHeight)
+                if (bmp != null) return@getOrDecode bmp
+                if (!isInteractive()) return@getOrDecode null
+            }
+            @Suppress("UNREACHABLE_CODE")
+            null
         }
     }
 
@@ -167,7 +206,7 @@ object VideoFrameLoader {
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
                     runCatching { retriever.embeddedPicture }.getOrNull()?.let { bytes ->
-                        val cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        val cover = decodeSampledCover(bytes, maxWidth, maxHeight)
                         if (cover != null && !isNearBlackBitmap(cover)) {
                             return@use cover
                         }
@@ -182,6 +221,7 @@ object VideoFrameLoader {
                     val argbParams = argbBitmapParams()
 
                     for (index in candidates.indices) {
+                        if (isInteractive()) break
                         val timeUs = candidates[index] * 1000L
                         val bmp = extractRetrieverFrame(
                             retriever = retriever,
@@ -191,9 +231,8 @@ object VideoFrameLoader {
                             maxHeight = maxHeight,
                             argbParams = argbParams,
                             allowDefaultFrameFallback = index == 0
-                        )
+                        ) ?: continue
 
-                        if (bmp == null) break
                         if (firstNonNull == null) {
                             firstNonNull = bmp
                         }
@@ -216,6 +255,11 @@ object VideoFrameLoader {
             return ensureSoftwareBitmap(mmrResult, maxWidth, maxHeight, recycleOriginal = true)
         }
 
+        if (isInteractive()) {
+            firstNonNull?.recycle()
+            return null
+        }
+
         val darkFallback = firstNonNull
         if (darkFallback != null) {
             if (isPureBlackBitmap(darkFallback)) {
@@ -226,13 +270,18 @@ object VideoFrameLoader {
                     maxHeight = maxHeight,
                     fastSync = true,
                     rejectNearBlack = true,
-                    preferSoftware = true
+                    preferSoftware = true,
+                    shouldAbort = ::isInteractive
                 )
                 if (rescued != null && !isPureBlackBitmap(rescued)) {
                     darkFallback.recycle()
                     return ensureSoftwareBitmap(rescued, maxWidth, maxHeight, recycleOriginal = true)
                 }
                 rescued?.recycle()
+                if (isInteractive()) {
+                    darkFallback.recycle()
+                    return null
+                }
             }
             return ensureSoftwareBitmap(darkFallback, maxWidth, maxHeight, recycleOriginal = true)
         }
@@ -244,7 +293,8 @@ object VideoFrameLoader {
             maxHeight = maxHeight,
             fastSync = true,
             rejectNearBlack = true,
-            preferSoftware = false
+            preferSoftware = false,
+            shouldAbort = ::isInteractive
         ) ?: return null
         return ensureSoftwareBitmap(swBitmap, maxWidth, maxHeight, recycleOriginal = true)
     }
@@ -255,6 +305,7 @@ object VideoFrameLoader {
         maxWidth: Int,
         maxHeight: Int
     ): Bitmap? {
+        if (isInteractive()) return null
         val timeUs = targetMs * 1000L
         val mmrBitmap = runCatching {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -287,6 +338,10 @@ object VideoFrameLoader {
 
         if (mmrBitmap != null) {
             if (isPureBlackBitmap(mmrBitmap)) {
+                if (isInteractive()) {
+                    mmrBitmap.recycle()
+                    return null
+                }
                 val rescued = SoftwareVideoFrameDecoder.decodeFrame(
                     file = file,
                     candidateTimestampsMs = listOf(targetMs),
@@ -294,17 +349,23 @@ object VideoFrameLoader {
                     maxHeight = maxHeight,
                     fastSync = false,
                     rejectNearBlack = false,
-                    preferSoftware = true
+                    preferSoftware = true,
+                    shouldAbort = ::isInteractive
                 )
                 if (rescued != null && !isPureBlackBitmap(rescued)) {
                     mmrBitmap.recycle()
                     return ensureSoftwareBitmap(rescued, maxWidth, maxHeight, recycleOriginal = true)
                 }
                 rescued?.recycle()
+                if (isInteractive()) {
+                    mmrBitmap.recycle()
+                    return null
+                }
             }
             return ensureSoftwareBitmap(mmrBitmap, maxWidth, maxHeight, recycleOriginal = true)
         }
 
+        if (isInteractive()) return null
         val swBitmap = SoftwareVideoFrameDecoder.decodeFrame(
             file = file,
             candidateTimestampsMs = listOf(targetMs),
@@ -312,7 +373,8 @@ object VideoFrameLoader {
             maxHeight = maxHeight,
             fastSync = false,
             rejectNearBlack = false,
-            preferSoftware = false
+            preferSoftware = false,
+            shouldAbort = ::isInteractive
         ) ?: return null
         return ensureSoftwareBitmap(swBitmap, maxWidth, maxHeight, recycleOriginal = true)
     }
