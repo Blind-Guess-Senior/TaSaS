@@ -175,10 +175,12 @@ tasks.register("verifyRepoInvariants") {
             }
         }
 
-        // 3 & 8. Scan Kotlin sources for hardcoded CJK strings and ratcheted file-size ceilings
+        // 3, 8 & 10. Scan Kotlin sources for hardcoded CJK strings, file-size ceilings, and video stack invariants
         val mainJavaDir = file("app/src/main/java")
         val ktFiles = mainJavaDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.toList()
         val cjkRegex = Regex("""[\u4E00-\u9FFF]""")
+        val legacyMediaRegex = Regex("""\bandroid\.media\.MediaPlayer\b|\bMediaPlayer\s*\(|\bandroid\.view\.TextureView\b|\bTextureView\s*\(""")
+        val networkDataSourceRegex = Regex("""\b(?:Default)?HttpDataSource\b|\bDefaultDataSource\b""")
         val defaultMaxLines = 650
         val legacyMaxLines = mapOf(
             "app/src/main/java/io/github/blindguesssenior/tasas/ui/components/TagManagerSheet.kt" to 733,
@@ -197,6 +199,12 @@ tasks.register("verifyRepoInvariants") {
                 val lineNo = idx + 1
                 if (cjkRegex.containsMatchIn(line) && !isAllowed(allows, lineNo, "no-cjk-string")) {
                     violations += "[no-cjk-string] $relPath:$lineNo: hardcoded CJK text in Kotlin source. Move user-facing text to app/src/main/res/values/strings.xml (and values-zh-rCN/strings.xml) and use stringResource or LocalizedMessageException."
+                }
+                if (legacyMediaRegex.containsMatchIn(line) && !isAllowed(allows, lineNo, "video-stack")) {
+                    violations += "[video-stack] $relPath:$lineNo: legacy MediaPlayer/TextureView is forbidden (Android 16 TextureView crash & NuPlayer seek race). Use VideoFramePlayerController (Media3 ExoPlayer + SurfaceView + PixelCopy) or VideoFrameSession."
+                }
+                if (networkDataSourceRegex.containsMatchIn(line) && !isAllowed(allows, lineNo, "video-stack")) {
+                    violations += "[video-stack] $relPath:$lineNo: network/general Media3 DataSource is forbidden in offline-only TaSaS. Use FileDataSource.Factory."
                 }
             }
 
