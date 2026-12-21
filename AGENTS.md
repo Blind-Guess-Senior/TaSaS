@@ -15,7 +15,7 @@ Use this map to jump directly to the right files without scanning the whole repo
    - `tags`, `color_groups`, `watched_folders`, and `auto_tag_rules` belong strictly to a single `workspace_id`.
    - Cross-workspace search deduplicates tag chips by normalized lowercase `tag.name` (`Locale.ROOT`), never by single-workspace `tag.id`.
 4. **Folder units**: Store folder entries by path and keep tag bindings relative to their owning folder. Opening a folder from the library or search delegates to an external app.
-5. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `5` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `TaSaSDatabaseMigrationTest.kt`.
+5. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `5` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `DatabaseLifecycleTest.kt`.
 
 ---
 
@@ -89,4 +89,4 @@ Run full unit tests and debug APK assembly:
 nix develop --command gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`AutoTagEngineTest`, `FileFingerprintTest`, `SearchQueryParserTest`, `TagSortingTest`, `TaSaSDatabaseMigrationTest`, `TaSaSRepositoryTest`, `DatabaseBackupManagerTest`, `ViewModelStateTest`, `VideoFrameDecodeTest`, `ThumbnailDiskCacheTest`, `FileActionsTest`).
+Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`CoreDomainTest`, `VideoFramePipelineTest`, `TaSaSRepositoryTest`, `DatabaseLifecycleTest`, `ViewModelStateTest`, `SystemIntegrationTest`).
