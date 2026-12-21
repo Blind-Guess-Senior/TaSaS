@@ -1,0 +1,3 @@
+v0.5.1:
+- Allow collapsing/expanding tag groups (and ungrouped tags) in Tag Manager, with collapse/expand-all control and persistent state
+- Default file tap action to Edit tags
