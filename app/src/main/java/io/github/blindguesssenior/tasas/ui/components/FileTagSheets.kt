@@ -119,10 +119,10 @@ fun SingleFileTagSheet(
     var frameSectionExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
     var pdfSectionExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
     var pickingFrameForTagId by rememberSaveable(file.id) { mutableStateOf<Long?>(null) }
-    var pickingPageForTag by remember { mutableStateOf<TagItem?>(null) }
+    var pickingPageForTagId by rememberSaveable(file.id) { mutableStateOf<Long?>(null) }
 
     var folderSectionExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
-    var pickingChildForTag by remember { mutableStateOf<TagItem?>(null) }
+    var pickingChildForTagId by rememberSaveable(file.id) { mutableStateOf<Long?>(null) }
 
     val isVideo = remember(file.mimeType, file.isMissing) {
         MimeUtils.isVideo(file.mimeType) && !file.isMissing
@@ -401,7 +401,7 @@ fun SingleFileTagSheet(
                             draftPageIndices[tag.id]?.let { "P.${it + 1}" }
                         },
                         unsetLabel = stringResource(R.string.pdf_page_unset),
-                        onPickTag = { pickingPageForTag = it }
+                        onPickTag = { pickingPageForTagId = it.id }
                     )
                 }
 
@@ -416,7 +416,7 @@ fun SingleFileTagSheet(
                         icon = Icons.Default.FolderOpen,
                         labelForTag = { draftChildPaths[it.id] },
                         unsetLabel = stringResource(R.string.folder_child_unset),
-                        onPickTag = { pickingChildForTag = it }
+                        onPickTag = { pickingChildForTagId = it.id }
                     )
                 }
 
@@ -425,52 +425,51 @@ fun SingleFileTagSheet(
         }
     }
 
-    pickingChildForTag?.let { tag ->
+    LaunchedEffect(pickingFrameForTagId, pickingPageForTagId, pickingChildForTagId, tagLookup) {
+        if (pickingFrameForTagId?.let { tagLookup[it] } == null) pickingFrameForTagId = null
+        if (pickingPageForTagId?.let { tagLookup[it] } == null) pickingPageForTagId = null
+        if (pickingChildForTagId?.let { tagLookup[it] } == null) pickingChildForTagId = null
+    }
+
+    pickingChildForTagId?.let { tagId ->
+        val tag = tagLookup[tagId] ?: return@let
         FolderChildFilePickerDialog(
             folderPath = file.filePath,
             initialChildPath = draftChildPaths[tag.id],
-            onDismiss = { pickingChildForTag = null },
+            onDismiss = { pickingChildForTagId = null },
             onConfirm = { path ->
                 draftChildPaths = draftChildPaths + (tag.id to path)
-                pickingChildForTag = null
+                pickingChildForTagId = null
             }
         )
     }
 
-    LaunchedEffect(pickingFrameForTagId, tagLookup) {
-        val tagId = pickingFrameForTagId
-        if (tagId != null && tagLookup[tagId] == null) {
-            pickingFrameForTagId = null
-        }
-    }
-
     pickingFrameForTagId?.let { tagId ->
-        val tag = tagLookup[tagId]
-        if (tag != null) {
-            VideoFramePickerDialog(
-                filePath = file.filePath,
-                tagName = tag.name,
-                initialTimestampMs = draftTimestamps[tag.id],
-                lastModified = file.lastModified,
-                onDismiss = { pickingFrameForTagId = null },
-                onConfirm = { ts ->
-                    draftTimestamps = draftTimestamps + (tag.id to ts)
-                    pickingFrameForTagId = null
-                }
-            )
-        }
+        val tag = tagLookup[tagId] ?: return@let
+        VideoFramePickerDialog(
+            filePath = file.filePath,
+            tagName = tag.name,
+            initialTimestampMs = draftTimestamps[tag.id],
+            lastModified = file.lastModified,
+            onDismiss = { pickingFrameForTagId = null },
+            onConfirm = { ts ->
+                draftTimestamps = draftTimestamps + (tag.id to ts)
+                pickingFrameForTagId = null
+            }
+        )
     }
 
-    pickingPageForTag?.let { tag ->
+    pickingPageForTagId?.let { tagId ->
+        val tag = tagLookup[tagId] ?: return@let
         PdfPagePickerDialog(
             filePath = file.filePath,
             tagName = tag.name,
             initialPageIndex = draftPageIndices[tag.id],
             lastModified = file.lastModified,
-            onDismiss = { pickingPageForTag = null },
+            onDismiss = { pickingPageForTagId = null },
             onConfirm = { pageIdx ->
                 draftPageIndices = draftPageIndices + (tag.id to pageIdx)
-                pickingPageForTag = null
+                pickingPageForTagId = null
             }
         )
     }
