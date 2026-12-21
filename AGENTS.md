@@ -60,33 +60,41 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `WatchedFoldersScreen.kt`, `AutoTagScreen.kt`, `SettingsScreen.kt`, `PermissionScreen.kt`.
 
 ### Shared UI Components, Theme & Utils
-- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`, `resolveActiveFolderChildPath`), `FileTagSheets.kt` (`SingleFileTagSheet` and shared helpers), `BatchTagSheet.kt`, `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PlayerSeekCoordinator.kt` (pure-Kotlin drag-coalescing & generation-tagged seek state machine), `VideoFramePlayerController.kt` (local-only Media3 ExoPlayer + DAR-sized `SurfaceView` + async `PixelCopy`, muted by default with audio toggle + focus, lifecycle `onStop`/`onStart`, two-stage SYNC/EXACT seek, black-intro skip), `PdfPagePickerDialog.kt`, `FolderChildFilePickerDialog.kt` (root-scoped file selection), `FolderOpenChooserDialog.kt`, `HsvColorPicker.kt`.
+- `ui/components/` — `LibraryTopBar.kt`, `LibraryDrawer.kt`, `ModalListItem.kt` (transparent `ListItem` wrapper for sheets/dialogs), `TagComponents.kt` (`TagPillsRow`, `TagFilterChip`, `MatchModeBar`, `ColorGroupFilterStrip`), `FileItemComponents.kt` (`FileListRow`, `FileGridCard`, `FileOverflowMenu`, `resolveActiveVideoFrameMs`, `resolveActivePdfPageIndex`, `resolveActiveFolderChildPath`), `FileTagSheets.kt` (`SingleFileTagSheet` and shared helpers), `BatchTagSheet.kt`, `TagManagerSheet.kt`, `TagEditDialogs.kt`, `WorkspaceDialogs.kt`, `FileThumbnail.kt`, `VideoFramePickerDialog.kt`, `PlayerSeekCoordinator.kt` (pure-Kotlin drag-coalescing & generation-tagged seek state machine), `VideoFramePlayerController.kt` (local-only Media3 ExoPlayer + DAR-sized `SurfaceView` + async `PixelCopy`, muted by default with audio toggle + focus, lifecycle `onStop`/`onStart`, two-stage SYNC/EXACT seek, black-intro skip), `PdfPagePickerDialog.kt`, `FolderChildFilePickerDialog.kt` (root-scoped file selection), `FolderOpenChooserDialog.kt`, `HsvColorPicker.kt`.
 - `ui/theme/` — `Theme.kt`, `TagColorResolver.kt` (Compose `Color`/`ColorScheme` resolution for the 5 built-in wallpaper slots + custom colors).
 - `util/` — `ThumbnailDecodeCache.kt` (bounded decode cache with waiter reference-counted cancellation, failure TTL, and interactive video gating), `ThumbnailDiskCache.kt` (read-write locked local video/PDF thumbnail persistence, stale-temp cleanup, retention policy, and size cap), `VideoFrameLoader.kt` (passive video thumbnails; cooperates with interactive picker sessions and avoids main-thread `stat()`), `VideoFrameSession.kt` (fallback scrubbing session reusing a single `MediaMetadataRetriever` and persistent `WarmSoftwareDecoder`), `WarmSoftwareDecoder.kt` (persistent `MediaExtractor` + `MediaCodec` session with same-GOP zero-flush stepping, codec blacklisting/failover, and guarded `flush()`), `SoftwareVideoFrameDecoder.kt` (cached `MediaCodecList`, `INFO_OUTPUT_FORMAT_CHANGED`, cooperative cancellation), `VideoFramePixelOps.kt` (pure-Kotlin 8-bit/P010 YUV→ARGB with crop, rotation, SAR scaling, BT.2020 + PQ/HLG Hable tone mapping, and luma checks), `FileActions.kt`, `LocalizedMessageException.kt`.
 
 ---
 
-## 3. Anti-Bloat & Maintainability Guardrails
+## 3. Rules & Enforcement Table
 
-- **Keep it pragmatic (no enterprise ceremony)**: Do NOT add Hilt/Dagger, single-implementation interfaces (`FooRepository` + `FooRepositoryImpl`), or pass-through `UseCase` classes.
-- **No defensive bloat or over-testing**: Avoid speculative `try/catch` error swallowing or trivial getter/setter/mock-heavy tests. Prefer focused pure-JVM tests or Robolectric + real in-memory Room tests for behavioral invariants.
-- **File size & parameter budgets**:
-  - Keep individual Kotlin files under ~500–650 lines. Split by cohesive feature/widget rather than creating grab-bag files.
-  - Add new Library interactions to `LibraryContract.kt` (`LibraryAction` / `LibraryNavTarget`) instead of expanding `LibraryScreen` parameters.
-- **Hot-path safety & performance**:
-  - Never call uncached `File.exists()` inside Room `Flow` mappers—use `FileExistenceTracker`.
-  - Always access Room streams via `DatabaseCoordinator.observe` and coordinate DB-closing operations via `DatabaseCoordinator.withExclusiveAccess`.
-  - Keep filtering/sorting off the Main thread (`.flowOn(Dispatchers.Default)`).
-- **i18n parity**: Keep `app/src/main/res/values/strings.xml` and `app/src/main/res/values-zh-rCN/strings.xml` 1:1 key-aligned.
+Every rule is enforced at the highest level that works (`verifyRepoInvariants` runs inside Gradle `check`, CI, release, and beta-release workflows). Exceptions require an inline comment:
+`// guardrail-allow(<rule>): <reason> (expires YYYY-MM-DD, approved by <name>)`
+
+| Rule | Enforced By |
+| --- | --- |
+| Offline-only (no `INTERNET` / `ACCESS_NETWORK_STATE` / HTTP Media3 sources) | `verifyRepoInvariants` (`[offline-manifest]`, `[video-stack]`) |
+| Zero disk mutation on user files | Behavioral tests (`TaSaSRepositoryTest`) + Judgment |
+| Strict workspace ownership & deduplicated global search | Schema FKs + `TaSaSRepositoryTest` / `ViewModelStateTest` |
+| DB access & contiguous migrations (`SCHEMA_VERSION = 5`) | Scoped `DatabaseCoordinator.ExclusiveDatabaseAccess` + `TaSaSDatabase.ALL_MIGRATIONS` + `verifyRepoInvariants` (`[room-schemas]`) + `DatabaseLifecycleTest` |
+| Preference defaults single source of truth | `UserPreferences()` in `UserPreferencesRepository` + `ViewModelStateTest` |
+| Transparent rows inside sheets and dialogs | `ModalListItem` + `verifyRepoInvariants` (`[modal-list-item]`) |
+| Folder-open manifest `<queries>` parity | `verifyRepoInvariants` (`[manifest-queries]`) + `SystemIntegrationTest` |
+| No uncached `File.exists()` in Room `Flow` mappers | `FileExistenceTracker` + `verifyRepoInvariants` (`[no-raw-exists-in-flow]`) |
+| Offline Media3 `SurfaceView` preview (no `MediaPlayer`/`TextureView`) | `VideoFramePlayerController` + `verifyRepoInvariants` (`[video-stack]`) |
+| i18n 1:1 key/format parity & no hardcoded CJK in Kotlin | `verifyRepoInvariants` (`[i18n-parity]`, `[no-cjk-string]`) |
+| File-size ceilings (≤ 650 lines, ratcheted legacy list) | `verifyRepoInvariants` (`[file-size]`) |
+| Fast unified unit tests (single Robolectric `Application::class` sandbox, no `@GraphicsMode`, ≤ 1,300 LOC) | `verifyRepoInvariants` (`[test-hygiene]`) |
+| Pragmatic design (no Hilt/single-impl interfaces/UseCases; filter/sort on `Dispatchers.Default`; route Library actions via `LibraryContract`; use `rememberSaveable` for modal/picker IDs) | Judgment |
 
 ---
 
 ## 4. Build & Verification
 
-Run full unit tests and debug APK assembly:
+Run the exact CI check (repository invariants, unit tests, and debug APK assembly):
 
 ```bash
-nix develop --command gradle testDebugUnitTest assembleDebug --no-daemon
+nix develop --command gradle verifyRepoInvariants testDebugUnitTest assembleDebug --no-daemon
 ```
 
 Test suites live under `app/src/test/java/io/github/blindguesssenior/tasas/` (`CoreDomainTest`, `VideoFramePipelineTest`, `TaSaSRepositoryTest`, `DatabaseLifecycleTest`, `ViewModelStateTest`, `SystemIntegrationTest`).
