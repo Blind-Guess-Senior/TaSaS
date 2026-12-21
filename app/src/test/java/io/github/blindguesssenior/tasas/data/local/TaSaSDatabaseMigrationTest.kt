@@ -23,6 +23,17 @@ import org.robolectric.annotation.Config
 class TaSaSDatabaseMigrationTest {
 
     @Test
+    fun allMigrationsCoverContiguousChainToSchemaVersion() {
+        val migrations = TaSaSDatabase.ALL_MIGRATIONS.sortedBy { it.startVersion }
+        assertEquals(TaSaSDatabase.SCHEMA_VERSION - 1, migrations.size)
+        migrations.forEachIndexed { index, migration ->
+            val expectedStart = index + 1
+            assertEquals("Expected migration start $expectedStart", expectedStart, migration.startVersion)
+            assertEquals("Expected migration end ${expectedStart + 1}", expectedStart + 1, migration.endVersion)
+        }
+    }
+
+    @Test
     fun migrate2To3PreservesTagsTimestampsAndPassesRoomValidation() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_2_to_3_test.db"
@@ -77,12 +88,7 @@ class TaSaSDatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
-            .addMigrations(
-                TaSaSDatabase.MIGRATION_1_2,
-                TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4,
-                TaSaSDatabase.MIGRATION_4_5
-            )
+            .addMigrations(*TaSaSDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
@@ -149,12 +155,7 @@ class TaSaSDatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
-            .addMigrations(
-                TaSaSDatabase.MIGRATION_1_2,
-                TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4,
-                TaSaSDatabase.MIGRATION_4_5
-            )
+            .addMigrations(*TaSaSDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
@@ -274,7 +275,7 @@ class TaSaSDatabaseMigrationTest {
 
     private fun openMigratedDatabase(context: Context, dbName: String): TaSaSDatabase =
         Room.databaseBuilder(context, TaSaSDatabase::class.java, dbName)
-            .addMigrations(TaSaSDatabase.MIGRATION_3_4, TaSaSDatabase.MIGRATION_4_5)
+            .addMigrations(*TaSaSDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 }

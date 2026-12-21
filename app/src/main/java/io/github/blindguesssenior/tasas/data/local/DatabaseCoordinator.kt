@@ -28,8 +28,20 @@ class DatabaseCoordinator(
     initialDb: TaSaSDatabase = dbFactory()
 ) {
     @Volatile
-    var database: TaSaSDatabase = initialDb
-        private set
+    private var database: TaSaSDatabase = initialDb
+
+    inner class ExclusiveDatabaseAccess internal constructor() {
+        val database: TaSaSDatabase
+            get() = this@DatabaseCoordinator.database
+
+        fun replaceDatabase(): TaSaSDatabase {
+            val next = dbFactory()
+            this@DatabaseCoordinator.database = next
+            replacementListeners.forEach { it() }
+            _generation.update { it + 1 }
+            return next
+        }
+    }
 
     private val _generation = MutableStateFlow(0)
     val generation: StateFlow<Int> = _generation.asStateFlow()
@@ -73,7 +85,7 @@ class DatabaseCoordinator(
             }
         }
 
-    suspend fun <T> withExclusiveAccess(block: suspend () -> T): T = access.withLock {
+    suspend fun <T> withExclusiveAccess(block: suspend ExclusiveDatabaseAccess.() -> T): T = access.withLock {
         // Hold admission closed while active operations finish and Room collectors detach.
         synchronized(readersLock) { readersDone }.await()
         val session = observers.value
@@ -81,7 +93,7 @@ class DatabaseCoordinator(
         try {
             withContext(NonCancellable) { session?.cancelAndJoin() }
             currentCoroutineContext().ensureActive()
-            block()
+            ExclusiveDatabaseAccess().block()
         } finally {
             observers.value = SupervisorJob()
         }
@@ -91,10 +103,7 @@ class DatabaseCoordinator(
         replacementListeners.add(listener)
     }
 
-    /** Call with exclusive access when replacing the database during a restore. */
-    fun replaceDatabase() {
-        database = dbFactory()
-        replacementListeners.forEach { it() }
-        _generation.update { it + 1 }
+    fun close() {
+        database.close()
     }
 }

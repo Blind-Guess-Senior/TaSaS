@@ -1,7 +1,6 @@
 package io.github.blindguesssenior.tasas.data.repository
 
 import io.github.blindguesssenior.tasas.data.local.DatabaseCoordinator
-import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 import io.github.blindguesssenior.tasas.data.local.entity.WatchedFolderEntity
 import kotlinx.coroutines.flow.Flow
@@ -11,8 +10,6 @@ class TaSaSRepository(
     coordinator: DatabaseCoordinator,
     existenceTracker: FileExistenceTracker = FileExistenceTracker()
 ) {
-    constructor(dbProvider: () -> TaSaSDatabase) : this(DatabaseCoordinator(dbFactory = dbProvider))
-
     private val tags = TagAndColorStore(coordinator)
     private val workspaces = WorkspaceStore(coordinator, tags)
     private val files = FileLibraryStore(coordinator, existenceTracker)

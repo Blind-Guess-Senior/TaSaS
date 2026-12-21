@@ -35,43 +35,34 @@ class DatabaseBackupManagerTest {
     val tempFolder = TemporaryFolder()
 
     private lateinit var context: Context
-    private lateinit var db: TaSaSDatabase
+    private lateinit var coordinator: DatabaseCoordinator
     private lateinit var manager: DatabaseBackupManager
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.deleteDatabase(TaSaSDatabase.DB_NAME)
-        db = openDb()
-        manager = DatabaseBackupManager(
-            context = context,
-            databaseProvider = { db },
-            onDatabaseReplaced = {
-                db = openDb()
-            }
-        )
+        coordinator = DatabaseCoordinator(dbFactory = ::openDb)
+        manager = DatabaseBackupManager(context, coordinator)
     }
 
     @After
     fun tearDown() {
-        runCatching { db.close() }
+        runCatching { coordinator.close() }
         context.deleteDatabase(TaSaSDatabase.DB_NAME)
     }
 
     private fun openDb(): TaSaSDatabase =
         Room.databaseBuilder(context, TaSaSDatabase::class.java, TaSaSDatabase.DB_NAME)
-            .addMigrations(
-                TaSaSDatabase.MIGRATION_1_2,
-                TaSaSDatabase.MIGRATION_2_3,
-                TaSaSDatabase.MIGRATION_3_4,
-                TaSaSDatabase.MIGRATION_4_5
-            )
+            .addMigrations(*TaSaSDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
     @Test
     fun exportAndRestoreV3BackupSucceeds() = runTest {
-        db.workspaceDao().insert(WorkspaceEntity(name = "BackupTest"))
+        coordinator.withSharedAccess { db ->
+            db.workspaceDao().insert(WorkspaceEntity(name = "BackupTest"))
+        }
         val backupFile = File(tempFolder.root, "export_v3.db")
         val uri = Uri.fromFile(backupFile)
 
@@ -80,23 +71,25 @@ class DatabaseBackupManagerTest {
         assertTrue(backupFile.exists() && backupFile.length() > 100)
 
         // Mutate live DB, then restore snapshot
-        db.workspaceDao().insert(WorkspaceEntity(name = "ShouldBeReverted"))
-        assertEquals(2, db.workspaceDao().getAll().size)
+        coordinator.withSharedAccess { db ->
+            db.workspaceDao().insert(WorkspaceEntity(name = "ShouldBeReverted"))
+            assertEquals(2, db.workspaceDao().getAll().size)
+        }
 
         val restoreResult = manager.restoreBackup(uri)
         assertTrue("Restore should succeed for v3 backup: ${restoreResult.exceptionOrNull()}", restoreResult.isSuccess)
-        val restoredNames = db.workspaceDao().getAll().map { it.name }
+        val restoredNames = coordinator.withSharedAccess { db ->
+            db.workspaceDao().getAll().map { it.name }
+        }
         assertEquals(listOf("BackupTest"), restoredNames)
     }
 
     @Test
     fun coordinatedRestoreUpdatesAnExistingRepositoryCollector() = runTest {
-        val coordinator = DatabaseCoordinator(dbFactory = ::openDb, initialDb = db)
         val repo = TaSaSRepository(coordinator)
-        val coordinatedBackup = DatabaseBackupManager(context, coordinator)
         val uri = Uri.fromFile(File(tempFolder.root, "coordinated.db"))
         repo.createWorkspace("Saved").getOrThrow()
-        coordinatedBackup.exportBackup(uri).getOrThrow()
+        manager.exportBackup(uri).getOrThrow()
         repo.createWorkspace("Later").getOrThrow()
 
         val names = Channel<List<String>>(Channel.UNLIMITED)
@@ -105,8 +98,7 @@ class DatabaseBackupManagerTest {
         }
         assertEquals(listOf("Saved", "Later"), names.receive())
 
-        val result = coordinatedBackup.restoreBackup(uri)
-        db = coordinator.database
+        val result = manager.restoreBackup(uri)
         result.getOrThrow()
         assertEquals(listOf("Saved"), names.receive())
         assertEquals(1, coordinator.generation.value)

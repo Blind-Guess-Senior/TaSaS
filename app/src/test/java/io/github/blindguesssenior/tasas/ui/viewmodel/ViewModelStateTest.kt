@@ -57,7 +57,7 @@ class ViewModelStateTest {
 
     @After
     fun tearDown() {
-        container.database.close()
+        container.close()
         context.deleteDatabase(TaSaSDatabase.DB_NAME)
     }
 
@@ -153,7 +153,7 @@ class ViewModelStateTest {
         assertEquals(startup, prefs.preferences.first().startupWorkspaceId)
 
         store.clear()
-        container.database.close()
+        container.close()
         container = AppContainer(context)
         val coldStart = mainViewModel(store)
         coldStart.libraryState.first { it.activeWorkspace?.id == startup }

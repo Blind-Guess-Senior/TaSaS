@@ -8,8 +8,6 @@ import io.github.blindguesssenior.tasas.data.local.DatabaseCoordinator
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.util.LocalizedMessageException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -19,27 +17,15 @@ import java.io.File
  * Uses SQLite's native `VACUUM INTO` so backups are consistent single-file `.db` snapshots
  * even while WAL mode is active.
  */
-class DatabaseBackupManager private constructor(
+class DatabaseBackupManager(
     private val context: Context,
-    private val databaseProvider: () -> TaSaSDatabase,
-    private val onDatabaseReplaced: () -> Unit,
-    private val coordinator: DatabaseCoordinator?
+    private val coordinator: DatabaseCoordinator
 ) {
-    constructor(
-        context: Context,
-        databaseProvider: () -> TaSaSDatabase,
-        onDatabaseReplaced: () -> Unit
-    ) : this(context, databaseProvider, onDatabaseReplaced, null)
-
-    constructor(context: Context, coordinator: DatabaseCoordinator) :
-        this(context, { coordinator.database }, coordinator::replaceDatabase, coordinator)
-
-    private val lock = Mutex()
-
-    private suspend fun <T> withBackupAccess(block: suspend () -> T): T =
-        withContext(Dispatchers.IO) {
-            if (coordinator != null) coordinator.withExclusiveAccess(block) else lock.withLock { block() }
-        }
+    private suspend fun <T> withBackupAccess(
+        block: suspend DatabaseCoordinator.ExclusiveDatabaseAccess.() -> T
+    ): T = withContext(Dispatchers.IO) {
+        coordinator.withExclusiveAccess(block)
+    }
 
     // Core tables common to all supported schema versions (v1..v3).
     private val requiredTables = setOf(
@@ -59,7 +45,7 @@ class DatabaseBackupManager private constructor(
                 try {
                     if (tempFile.exists()) tempFile.delete()
                     if (verifyFile.exists()) verifyFile.delete()
-                    val db = databaseProvider().openHelper.writableDatabase
+                    val db = database.openHelper.writableDatabase
                     db.execSQL("VACUUM INTO ?", arrayOf(tempFile.absolutePath))
 
                     validateSqliteBackup(tempFile)
@@ -109,7 +95,7 @@ class DatabaseBackupManager private constructor(
                     val shmFile = File("${dbFile.absolutePath}-shm")
 
                     // Snapshot current database via VACUUM INTO before closing so rollback is complete even in WAL mode.
-                    val currentDb = databaseProvider()
+                    val currentDb = database
                     currentDb.openHelper.writableDatabase
                         .execSQL("VACUUM INTO ?", arrayOf(rollbackFile.absolutePath))
                     currentDb.close()
@@ -120,16 +106,16 @@ class DatabaseBackupManager private constructor(
                         shmFile.delete()
                         tempFile.copyTo(dbFile, overwrite = true)
 
-                        onDatabaseReplaced()
+                        val restoredDb = replaceDatabase()
                         // Force Room to open, run any pending migrations, and validate schema immediately.
-                        databaseProvider().openHelper.writableDatabase
+                        restoredDb.openHelper.writableDatabase
                     } catch (e: Throwable) {
-                        runCatching { databaseProvider().close() }
+                        runCatching { database.close() }
                         runCatching {
                             walFile.delete()
                             shmFile.delete()
                             rollbackFile.copyTo(dbFile, overwrite = true)
-                            onDatabaseReplaced()
+                            replaceDatabase()
                         }.onFailure { e.addSuppressed(it) }
                         throw e
                     }

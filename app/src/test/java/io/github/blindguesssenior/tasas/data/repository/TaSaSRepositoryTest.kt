@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.github.blindguesssenior.tasas.R
+import io.github.blindguesssenior.tasas.data.local.DatabaseCoordinator
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.local.entity.AutoTagRuleEntity
 import io.github.blindguesssenior.tasas.util.LocalizedMessageException
@@ -40,7 +41,7 @@ class TaSaSRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(context, TaSaSDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repo = TaSaSRepository(dbProvider = { db })
+        repo = TaSaSRepository(DatabaseCoordinator(dbFactory = { db }, initialDb = db))
     }
 
     @After

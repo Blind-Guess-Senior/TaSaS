@@ -16,7 +16,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -27,15 +26,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AppContainer(val appContext: Context) {
     private val coordinator = DatabaseCoordinator(dbFactory = { TaSaSDatabase.create(appContext) })
 
-    val dbGeneration: StateFlow<Int> = coordinator.generation
-
-    val database: TaSaSDatabase
-        get() = coordinator.database
-
     val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(appContext)
 
     val repository: TaSaSRepository = TaSaSRepository(coordinator)
     val backupManager: DatabaseBackupManager = DatabaseBackupManager(appContext, coordinator)
+
+    fun close() {
+        coordinator.close()
+    }
     internal val workspaceMutex = Mutex()
     internal val watchedFolderSyncMutex = Mutex()
     internal val startupWorkspaceApplied = AtomicBoolean(false)
