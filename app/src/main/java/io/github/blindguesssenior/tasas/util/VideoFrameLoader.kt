@@ -5,17 +5,91 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal fun argbBitmapParams(): MediaMetadataRetriever.BitmapParams =
+    MediaMetadataRetriever.BitmapParams().apply {
+        preferredConfig = Bitmap.Config.ARGB_8888
+    }
+
+internal fun extractRetrieverFrame(
+    retriever: MediaMetadataRetriever,
+    timeUs: Long,
+    option: Int,
+    maxWidth: Int,
+    maxHeight: Int,
+    argbParams: MediaMetadataRetriever.BitmapParams,
+    allowDefaultFrameFallback: Boolean
+): Bitmap? {
+    runCatching {
+        retriever.getScaledFrameAtTime(timeUs, option, maxWidth, maxHeight, argbParams)
+    }.getOrNull()?.let { return it }
+    runCatching {
+        retriever.getFrameAtTime(timeUs, option, argbParams)
+    }.getOrNull()?.let { return it }
+    runCatching {
+        retriever.getFrameAtTime(timeUs, option)
+    }.getOrNull()?.let { return it }
+    return if (allowDefaultFrameFallback) {
+        runCatching { retriever.getFrameAtTime(-1L) }.getOrNull()
+    } else {
+        null
+    }
+}
+
+internal fun ensureSoftwareBitmap(
+    src: Bitmap,
+    maxWidth: Int,
+    maxHeight: Int,
+    recycleOriginal: Boolean
+): Bitmap {
+    var bmp = if (src.config == Bitmap.Config.HARDWARE) {
+        val copied = src.copy(Bitmap.Config.ARGB_8888, false)
+        if (recycleOriginal) src.recycle()
+        copied
+    } else {
+        src
+    }
+
+    if (bmp.width > maxWidth * 2 || bmp.height > maxHeight * 2) {
+        val scale = minOf(
+            maxWidth.toFloat() / bmp.width.coerceAtLeast(1),
+            maxHeight.toFloat() / bmp.height.coerceAtLeast(1)
+        ).coerceAtMost(1f)
+        val w = (bmp.width * scale).toInt().coerceAtLeast(1)
+        val h = (bmp.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
+        if (scaled !== bmp && (bmp !== src || recycleOriginal)) {
+            bmp.recycle()
+        }
+        bmp = scaled
+    }
+    return bmp
+}
+
 /**
- * Video frame & duration loader backed by ParcelFileDescriptor + MediaMetadataRetriever
+ * Passive video thumbnail loader backed by ParcelFileDescriptor + MediaMetadataRetriever
  * with explicit ARGB_8888 BitmapParams, near-black intro avoidance for default thumbnails,
- * and a direct MediaExtractor + MediaCodec software fallback when MediaCodecList XML limits
- * or hardware decoder glitches reject a stream (e.g., 4K HEVC on mid-range SoCs).
+ * interactive session gating to avoid decoder contention with the frame picker, and a direct
+ * MediaExtractor + MediaCodec fallback when MediaCodecList XML limits or hardware glitches
+ * reject a stream (e.g., 4K HEVC on mid-range SoCs).
  */
 object VideoFrameLoader {
-    private val cache = ThumbnailDecodeCache(maxSizeKiB = 32 * 1024)
+    private val interactiveSessions = MutableStateFlow(0)
+
+    fun enterInteractive() = interactiveSessions.update { it + 1 }
+
+    fun exitInteractive() = interactiveSessions.update { (it - 1).coerceAtLeast(0) }
+
+    private val cache = ThumbnailDecodeCache(
+        maxSizeKiB = 32 * 1024,
+        decodeConcurrency = 2,
+        awaitTurn = { interactiveSessions.first { it == 0 } }
+    )
 
     fun clearCache() = cache.clear()
 
@@ -27,6 +101,16 @@ object VideoFrameLoader {
         lastModified: Long = 0L
     ): Bitmap? {
         return cache.get(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified))
+    }
+
+    suspend fun loadCachedOnly(
+        filePath: String,
+        timestampMs: Long?,
+        maxWidth: Int = 360,
+        maxHeight: Int = 360,
+        lastModified: Long = 0L
+    ): Bitmap? {
+        return cache.getCachedOnly(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified))
     }
 
     fun putCached(
@@ -41,44 +125,17 @@ object VideoFrameLoader {
         cache.put(cacheKey(File(filePath), timestampMs, maxWidth, maxHeight, lastModified), safe)
     }
 
-    suspend fun getDurationMs(filePath: String): Long = withContext(Dispatchers.IO) {
-        val file = File(filePath)
-        if (!file.exists() || !file.isFile) return@withContext 0L
-        val retrieverDuration = runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(pfd.fileDescriptor)
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull() ?: 0L
-                } finally {
-                    retriever.release()
-                }
-            }
-        }.getOrDefault(0L)
-        if (retrieverDuration > 0L) {
-            retrieverDuration
-        } else {
-            SoftwareVideoFrameDecoder.extractDurationMs(file)
-        }
-    }
-
     suspend fun loadFrame(
         filePath: String,
         timestampMs: Long?,
         maxWidth: Int = 360,
         maxHeight: Int = 360,
-        lastModified: Long = 0L,
-        useCache: Boolean = true,
-        fastSync: Boolean = false
+        lastModified: Long = 0L
     ): Bitmap? = withContext(Dispatchers.IO) {
         val file = File(filePath)
-        if (!useCache) {
-            return@withContext decodeVideoFrame(file, timestampMs, maxWidth, maxHeight, fastSync)
-        }
         val key = cacheKey(file, timestampMs, maxWidth, maxHeight, lastModified)
         cache.getOrDecode(key, useCache = true) {
-            decodeVideoFrame(file, timestampMs, maxWidth, maxHeight, fastSync)
+            decodeVideoFrame(file, timestampMs, maxWidth, maxHeight)
         }
     }
 
@@ -86,14 +143,13 @@ object VideoFrameLoader {
         file: File,
         timestampMs: Long?,
         maxWidth: Int,
-        maxHeight: Int,
-        fastSync: Boolean
+        maxHeight: Int
     ): Bitmap? {
         if (!file.isFile) return null
         return if (timestampMs == null) {
             decodeDefaultThumbnail(file, maxWidth, maxHeight)
         } else {
-            decodeExplicitFrame(file, timestampMs.coerceAtLeast(0L), maxWidth, maxHeight, fastSync)
+            decodeExplicitFrame(file, timestampMs.coerceAtLeast(0L), maxWidth, maxHeight)
         }
     }
 
@@ -110,7 +166,7 @@ object VideoFrameLoader {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
-                    retriever.embeddedPicture?.let { bytes ->
+                    runCatching { retriever.embeddedPicture }.getOrNull()?.let { bytes ->
                         val cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         if (cover != null && !isNearBlackBitmap(cover)) {
                             return@use cover
@@ -118,26 +174,24 @@ object VideoFrameLoader {
                         cover?.recycle()
                     }
 
-                    val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull() ?: 0L
+                    val durationMs = runCatching {
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull()
+                    }.getOrNull() ?: 0L
                     candidates = defaultRepresentativeTimestampsMs(durationMs)
-                    val argbParams = MediaMetadataRetriever.BitmapParams().apply {
-                        preferredConfig = Bitmap.Config.ARGB_8888
-                    }
+                    val argbParams = argbBitmapParams()
 
                     for (index in candidates.indices) {
                         val timeUs = candidates[index] * 1000L
-                        val bmp = retriever.getScaledFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                            maxWidth,
-                            maxHeight,
-                            argbParams
-                        ) ?: retriever.getFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                            argbParams
-                        ) ?: if (index == 0) retriever.getFrameAtTime(-1L) else null
+                        val bmp = extractRetrieverFrame(
+                            retriever = retriever,
+                            timeUs = timeUs,
+                            option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            maxWidth = maxWidth,
+                            maxHeight = maxHeight,
+                            argbParams = argbParams,
+                            allowDefaultFrameFallback = index == 0
+                        )
 
                         if (bmp == null) break
                         if (firstNonNull == null) {
@@ -171,7 +225,8 @@ object VideoFrameLoader {
                     maxWidth = maxWidth,
                     maxHeight = maxHeight,
                     fastSync = true,
-                    rejectNearBlack = true
+                    rejectNearBlack = true,
+                    preferSoftware = true
                 )
                 if (rescued != null && !isPureBlackBitmap(rescued)) {
                     darkFallback.recycle()
@@ -188,7 +243,8 @@ object VideoFrameLoader {
             maxWidth = maxWidth,
             maxHeight = maxHeight,
             fastSync = true,
-            rejectNearBlack = true
+            rejectNearBlack = true,
+            preferSoftware = false
         ) ?: return null
         return ensureSoftwareBitmap(swBitmap, maxWidth, maxHeight, recycleOriginal = true)
     }
@@ -197,8 +253,7 @@ object VideoFrameLoader {
         file: File,
         targetMs: Long,
         maxWidth: Int,
-        maxHeight: Int,
-        fastSync: Boolean
+        maxHeight: Int
     ): Bitmap? {
         val timeUs = targetMs * 1000L
         val mmrBitmap = runCatching {
@@ -206,39 +261,24 @@ object VideoFrameLoader {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
-                    val argbParams = MediaMetadataRetriever.BitmapParams().apply {
-                        preferredConfig = Bitmap.Config.ARGB_8888
-                    }
-                    if (fastSync) {
-                        retriever.getScaledFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                            maxWidth,
-                            maxHeight,
-                            argbParams
-                        ) ?: retriever.getFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                            argbParams
-                        )
-                    } else {
+                    val argbParams = argbBitmapParams()
+                    runCatching {
                         retriever.getScaledFrameAtTime(
                             timeUs,
                             MediaMetadataRetriever.OPTION_CLOSEST,
                             maxWidth,
                             maxHeight,
                             argbParams
-                        ) ?: retriever.getScaledFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                            maxWidth,
-                            maxHeight,
-                            argbParams
-                        ) ?: retriever.getFrameAtTime(
-                            timeUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                         )
-                    }
+                    }.getOrNull() ?: extractRetrieverFrame(
+                        retriever = retriever,
+                        timeUs = timeUs,
+                        option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        maxWidth = maxWidth,
+                        maxHeight = maxHeight,
+                        argbParams = argbParams,
+                        allowDefaultFrameFallback = false
+                    )
                 } finally {
                     retriever.release()
                 }
@@ -252,8 +292,9 @@ object VideoFrameLoader {
                     candidateTimestampsMs = listOf(targetMs),
                     maxWidth = maxWidth,
                     maxHeight = maxHeight,
-                    fastSync = fastSync,
-                    rejectNearBlack = false
+                    fastSync = false,
+                    rejectNearBlack = false,
+                    preferSoftware = true
                 )
                 if (rescued != null && !isPureBlackBitmap(rescued)) {
                     mmrBitmap.recycle()
@@ -269,40 +310,11 @@ object VideoFrameLoader {
             candidateTimestampsMs = listOf(targetMs),
             maxWidth = maxWidth,
             maxHeight = maxHeight,
-            fastSync = fastSync,
-            rejectNearBlack = false
+            fastSync = false,
+            rejectNearBlack = false,
+            preferSoftware = false
         ) ?: return null
         return ensureSoftwareBitmap(swBitmap, maxWidth, maxHeight, recycleOriginal = true)
-    }
-
-    private fun ensureSoftwareBitmap(
-        src: Bitmap,
-        maxWidth: Int,
-        maxHeight: Int,
-        recycleOriginal: Boolean
-    ): Bitmap {
-        var bmp = if (src.config == Bitmap.Config.HARDWARE) {
-            val copied = src.copy(Bitmap.Config.ARGB_8888, false)
-            if (recycleOriginal) src.recycle()
-            copied
-        } else {
-            src
-        }
-
-        if (bmp.width > maxWidth * 2 || bmp.height > maxHeight * 2) {
-            val scale = minOf(
-                maxWidth.toFloat() / bmp.width.coerceAtLeast(1),
-                maxHeight.toFloat() / bmp.height.coerceAtLeast(1)
-            ).coerceAtMost(1f)
-            val w = (bmp.width * scale).toInt().coerceAtLeast(1)
-            val h = (bmp.height * scale).toInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
-            if (scaled !== bmp && (bmp !== src || recycleOriginal)) {
-                bmp.recycle()
-            }
-            bmp = scaled
-        }
-        return bmp
     }
 
     private fun cacheKey(

@@ -26,11 +26,11 @@ internal class YuvPlaneBuffer(
     val pixelStride: Int
 )
 
-internal fun sampleBitmapLuma(bitmap: Bitmap, gridSteps: Int = 16): LumaStats {
-    if (bitmap.width <= 0 || bitmap.height <= 0) return LumaStats(0, 0)
+internal fun sampleBitmapLuma(bitmap: Bitmap, gridSteps: Int = 16): LumaStats? {
+    if (bitmap.width <= 0 || bitmap.height <= 0) return null
     val needsCopy = bitmap.config == Bitmap.Config.HARDWARE
     val readable = if (needsCopy) {
-        bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return LumaStats(0, 0)
+        bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
     } else {
         bitmap
     }
@@ -66,10 +66,13 @@ internal fun sampleBitmapLuma(bitmap: Bitmap, gridSteps: Int = 16): LumaStats {
     }
 }
 
-internal fun isPureBlackBitmap(bitmap: Bitmap): Boolean = sampleBitmapLuma(bitmap).max <= 2
+internal fun isPureBlackBitmap(bitmap: Bitmap): Boolean {
+    val stats = sampleBitmapLuma(bitmap) ?: return false
+    return stats.max <= 2
+}
 
 internal fun isNearBlackBitmap(bitmap: Bitmap): Boolean {
-    val stats = sampleBitmapLuma(bitmap)
+    val stats = sampleBitmapLuma(bitmap) ?: return false
     return stats.mean < 8 && stats.max < 32
 }
 
@@ -221,6 +224,7 @@ internal object SoftwareVideoFrameDecoder {
     private const val IMAGE_FORMAT_YCBCR_P010 = 0x36
     private const val EXACT_DECODE_BUDGET_MS = 1_400L
     private const val FIRST_FRAME_TIMEOUT_MS = 4_000L
+    private const val TOTAL_DECODE_BUDGET_MS = 6_000L
     private val codecPermits = Semaphore(2)
 
     fun extractDurationMs(file: File): Long {
@@ -257,7 +261,8 @@ internal object SoftwareVideoFrameDecoder {
         maxWidth: Int,
         maxHeight: Int,
         fastSync: Boolean,
-        rejectNearBlack: Boolean
+        rejectNearBlack: Boolean,
+        preferSoftware: Boolean
     ): Bitmap? = withContext(Dispatchers.IO) {
         if (!file.isFile) return@withContext null
         codecPermits.withPermit {
@@ -285,8 +290,10 @@ internal object SoftwareVideoFrameDecoder {
                             defaultRepresentativeTimestampsMs(durationUs / 1000L)
                         }
 
-                        val candidates = selectCandidateDecoders(mime, trackFormat)
+                        val candidates = selectCandidateDecoders(mime, trackFormat, preferSoftware)
+                        val deadline = SystemClock.elapsedRealtime() + TOTAL_DECODE_BUDGET_MS
                         for (codecName in candidates) {
+                            if (SystemClock.elapsedRealtime() >= deadline) break
                             val decoded = decodeWithCodec(
                                 codecName = codecName,
                                 extractor = extractor,
@@ -323,7 +330,11 @@ internal object SoftwareVideoFrameDecoder {
         return null
     }
 
-    private fun selectCandidateDecoders(mime: String, trackFormat: MediaFormat): List<String> {
+    private fun selectCandidateDecoders(
+        mime: String,
+        trackFormat: MediaFormat,
+        preferSoftware: Boolean
+    ): List<String> {
         val infos = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
         val software = mutableListOf<String>()
         val supportedHw = mutableListOf<String>()
@@ -350,7 +361,17 @@ internal object SoftwareVideoFrameDecoder {
             { !it.startsWith("c2.android.", ignoreCase = true) },
             { it }
         ))
-        return software + supportedHw + otherHw
+        return if (preferSoftware) {
+            software + supportedHw + otherHw
+        } else {
+            supportedHw + software + otherHw
+        }
+    }
+
+    private sealed interface FrameDecodeResult {
+        data class Decoded(val bitmap: Bitmap) : FrameDecodeResult
+        data object NoFrame : FrameDecodeResult
+        data object CodecUnsupported : FrameDecodeResult
     }
 
     private fun decodeWithCodec(
@@ -390,20 +411,28 @@ internal object SoftwareVideoFrameDecoder {
                     rawTargetUs
                 }
 
-                val bmp = decodeSingleTarget(
-                    codec = codec,
-                    extractor = extractor,
-                    width = width,
-                    height = height,
-                    rotation = rotation,
-                    durationUs = durationUs,
-                    colorStandard = colorStandard,
-                    colorRange = colorRange,
-                    targetUs = effectiveTargetUs,
-                    maxWidth = maxWidth,
-                    maxHeight = maxHeight,
-                    fastSync = fastSync
-                ) ?: continue
+                val bmp = when (
+                    val outcome = decodeSingleTarget(
+                        codec = codec,
+                        extractor = extractor,
+                        width = width,
+                        height = height,
+                        rotation = rotation,
+                        durationUs = durationUs,
+                        colorStandard = colorStandard,
+                        colorRange = colorRange,
+                        targetUs = effectiveTargetUs,
+                        maxWidth = maxWidth,
+                        maxHeight = maxHeight,
+                        fastSync = fastSync
+                    )
+                ) {
+                    is FrameDecodeResult.Decoded -> outcome.bitmap
+                    FrameDecodeResult.CodecUnsupported -> break
+                    FrameDecodeResult.NoFrame -> {
+                        if (firstDecoded == null && index == 0) break else continue
+                    }
+                }
 
                 if (firstDecoded == null) {
                     firstDecoded = bmp
@@ -484,7 +513,7 @@ internal object SoftwareVideoFrameDecoder {
         maxWidth: Int,
         maxHeight: Int,
         fastSync: Boolean
-    ): Bitmap? {
+    ): FrameDecodeResult {
         val exact = if (fastSync) {
             false
         } else {
@@ -496,7 +525,7 @@ internal object SoftwareVideoFrameDecoder {
             extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
         }
 
-        val decoded = pumpDecoderForFrame(
+        val outcome = pumpDecoderForFrame(
             codec = codec,
             extractor = extractor,
             rotation = rotation,
@@ -508,7 +537,7 @@ internal object SoftwareVideoFrameDecoder {
             maxWidth = maxWidth,
             maxHeight = maxHeight
         )
-        if (decoded != null || !exact) return decoded
+        if (outcome !is FrameDecodeResult.NoFrame || !exact) return outcome
 
         // If exact seek hit EOF without emitting a frame, fall back to nearest sync keyframe.
         codec.flush()
@@ -538,15 +567,16 @@ internal object SoftwareVideoFrameDecoder {
         stopAtFirstFrame: Boolean,
         maxWidth: Int,
         maxHeight: Int
-    ): Bitmap? {
+    ): FrameDecodeResult {
         val bufferInfo = MediaCodec.BufferInfo()
         val startMs = SystemClock.elapsedRealtime()
         val hardDeadlineMs = startMs + FIRST_FRAME_TIMEOUT_MS
         var inputSawEos = false
 
         while (SystemClock.elapsedRealtime() < hardDeadlineMs) {
+            var queuedInput = false
             if (!inputSawEos) {
-                val inputIndex = codec.dequeueInputBuffer(5_000L)
+                val inputIndex = codec.dequeueInputBuffer(0L)
                 if (inputIndex >= 0) {
                     val inputBuffer = codec.getInputBuffer(inputIndex)
                     if (inputBuffer != null) {
@@ -562,14 +592,22 @@ internal object SoftwareVideoFrameDecoder {
                             inputSawEos = true
                         } else {
                             val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
-                            codec.queueInputBuffer(inputIndex, 0, sampleSize, ptsUs, 0)
+                            val flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                                MediaCodec.BUFFER_FLAG_KEY_FRAME
+                            } else {
+                                0
+                            }
+                            codec.queueInputBuffer(inputIndex, 0, sampleSize, ptsUs, flags)
                             extractor.advance()
                         }
+                        queuedInput = true
                     }
                 }
             }
 
-            val outputIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
+            // Avoid sleeping 10ms per priming frame while input buffers are still available.
+            val outputTimeoutUs = if (queuedInput) 0L else 5_000L
+            val outputIndex = codec.dequeueOutputBuffer(bufferInfo, outputTimeoutUs)
             if (outputIndex >= 0) {
                 val isEos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                 val hasPayload = bufferInfo.size > 0
@@ -581,6 +619,7 @@ internal object SoftwareVideoFrameDecoder {
                     elapsed >= EXACT_DECODE_BUDGET_MS
 
                 var result: Bitmap? = null
+                var unsupportedOutput = false
                 if (hasPayload && reachedTarget) {
                     result = codec.getOutputImage(outputIndex)?.use { image ->
                         imageToScaledBitmap(
@@ -592,13 +631,15 @@ internal object SoftwareVideoFrameDecoder {
                             colorRange = colorRange
                         )
                     }
+                    if (result == null) unsupportedOutput = true
                 }
                 codec.releaseOutputBuffer(outputIndex, false)
-                if (result != null) return result
-                if (isEos) return null
+                if (result != null) return FrameDecodeResult.Decoded(result)
+                if (unsupportedOutput) return FrameDecodeResult.CodecUnsupported
+                if (isEos) return FrameDecodeResult.NoFrame
             }
         }
-        return null
+        return FrameDecodeResult.NoFrame
     }
 
     private fun imageToScaledBitmap(

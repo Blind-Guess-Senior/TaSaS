@@ -1,11 +1,7 @@
 package io.github.blindguesssenior.tasas.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
-import android.os.ParcelFileDescriptor
-import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,16 +50,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
-import kotlinx.coroutines.Dispatchers
+import io.github.blindguesssenior.tasas.util.VideoFrameSession
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import java.io.File
 
+private data class FallbackRequest(
+    val positionMs: Long,
+    val exact: Boolean
+)
+
 /**
- * Video frame picker backed by [MediaPlayer] + [TextureView] for hardware-accelerated
- * Surface decoding (works on HDR/10-bit/HEVC/AV1 videos where MediaMetadataRetriever fails),
- * with automatic fallback to [VideoFrameLoader] if MediaPlayer cannot open the stream.
+ * Video frame picker backed by [VideoFramePlayerController] (hardware MediaPlayer + TextureView),
+ * with automatic fallback to a stateful [VideoFrameSession] when MediaPlayer cannot open or
+ * render the stream.
  */
 @Composable
 fun VideoFramePickerDialog(
@@ -76,198 +76,93 @@ fun VideoFramePickerDialog(
     onConfirm: (Long?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var durationMs by remember(filePath) { mutableLongStateOf(0L) }
-    var positionMs by remember(filePath, initialTimestampMs) {
+    val controller = remember(filePath) {
+        VideoFramePlayerController(filePath, initialTimestampMs, scope)
+    }
+
+    var initialPreview by remember(filePath, initialTimestampMs, lastModified) {
+        mutableStateOf(
+            initialTimestampMs?.let {
+                VideoFrameLoader.getCached(filePath, it, lastModified = lastModified)
+            }
+        )
+    }
+    var showRefiningSpinner by remember(filePath) { mutableStateOf(false) }
+
+    var fallbackPositionMs by remember(filePath, initialTimestampMs) {
         mutableLongStateOf(initialTimestampMs ?: 0L)
     }
-    var isPreparing by remember(filePath) { mutableStateOf(false) }
-    var isPrepared by remember(filePath) { mutableStateOf(false) }
-    var isPlaying by remember(filePath) { mutableStateOf(false) }
-    var hasRenderedFrame by remember(filePath) { mutableStateOf(false) }
-    var playerFailed by remember(filePath) { mutableStateOf(false) }
-    var initialPreview by remember(filePath, initialTimestampMs, lastModified) {
-        mutableStateOf(initialTimestampMs?.let { VideoFrameLoader.getCached(filePath, it, lastModified = lastModified) })
-    }
+    var fallbackDurationMs by remember(filePath) { mutableLongStateOf(0L) }
     var fallbackBitmap by remember(filePath) { mutableStateOf<Bitmap?>(null) }
-    var fallbackDone by remember(filePath) { mutableStateOf(false) }
-    var fallbackInitialized by remember(filePath) { mutableStateOf(false) }
-    var isDraggingSlider by remember(filePath) { mutableStateOf(false) }
-    var videoWidth by remember(filePath) { mutableIntStateOf(0) }
-    var videoHeight by remember(filePath) { mutableIntStateOf(0) }
+    var fallbackShown by remember(filePath) { mutableStateOf<FallbackRequest?>(null) }
+    var fallbackBusy by remember(filePath) { mutableStateOf(false) }
+    var fallbackAttempted by remember(filePath) { mutableStateOf(false) }
+    val fallbackRequests = remember(filePath) { MutableStateFlow<FallbackRequest?>(null) }
 
-    val mediaPlayerRef = remember(filePath) { mutableStateOf<MediaPlayer?>(null) }
-    val surfaceRef = remember(filePath) { mutableStateOf<Surface?>(null) }
-    val textureViewRef = remember(filePath) { mutableStateOf<TextureView?>(null) }
-    val awaitingFirstFlush = remember(filePath) { mutableStateOf(false) }
-    val disposedRef = remember(filePath) { mutableStateOf(false) }
-
-    fun releasePlayerAndSurface() {
-        isPreparing = false
-        runCatching {
-            mediaPlayerRef.value?.let { mp ->
-                if (mp.isPlaying) mp.stop()
-                mp.setSurface(null)
-                mp.release()
-            }
-        }
-        mediaPlayerRef.value = null
-        runCatching { surfaceRef.value?.release() }
-        surfaceRef.value = null
-    }
-
-    fun applyAspectFitTransform(tv: TextureView, vw: Int, vh: Int) {
-        val viewW = tv.width.toFloat()
-        val viewH = tv.height.toFloat()
-        if (viewW <= 0f || viewH <= 0f || vw <= 0 || vh <= 0) return
-        val videoAspect = vw.toFloat() / vh.toFloat()
-        val viewAspect = viewW / viewH
-        val scaleX: Float
-        val scaleY: Float
-        if (videoAspect > viewAspect) {
-            scaleX = 1f
-            scaleY = viewAspect / videoAspect
-        } else {
-            scaleX = videoAspect / viewAspect
-            scaleY = 1f
-        }
-        val matrix = Matrix()
-        matrix.setScale(scaleX, scaleY, viewW / 2f, viewH / 2f)
-        tv.setTransform(matrix)
-    }
-
-    /**
-     * Captures the TextureView frame and crops out any letterbox bars introduced by
-     * [applyAspectFitTransform] so cached thumbnails don't have black borders baked in.
-     */
-    fun captureCroppedFrame(): Bitmap? {
-        if (playerFailed || !hasRenderedFrame) return fallbackBitmap
-        val tv = textureViewRef.value ?: return fallbackBitmap
-        val raw = tv.bitmap ?: return fallbackBitmap
-        val vw = videoWidth
-        val vh = videoHeight
-        if (vw <= 0 || vh <= 0 || raw.width <= 0 || raw.height <= 0) return raw
-        val videoAspect = vw.toFloat() / vh.toFloat()
-        val viewAspect = raw.width.toFloat() / raw.height.toFloat()
-        val cropW: Int
-        val cropH: Int
-        if (videoAspect > viewAspect) {
-            cropW = raw.width
-            cropH = (raw.width / videoAspect).toInt().coerceIn(1, raw.height)
-        } else {
-            cropH = raw.height
-            cropW = (raw.height * videoAspect).toInt().coerceIn(1, raw.width)
-        }
-        val x = ((raw.width - cropW) / 2).coerceAtLeast(0)
-        val y = ((raw.height - cropH) / 2).coerceAtLeast(0)
-        return if (x > 0 || y > 0) {
-            runCatching {
-                val cropped = Bitmap.createBitmap(raw, x, y, cropW, cropH)
-                if (cropped !== raw) raw.recycle()
-                cropped
-            }.getOrDefault(raw)
-        } else {
-            raw
+    DisposableEffect(filePath) {
+        VideoFrameLoader.enterInteractive()
+        onDispose {
+            controller.release()
+            VideoFrameLoader.exitInteractive()
         }
     }
 
-    fun seekPlayerTo(targetMs: Long) {
-        val clamped = if (durationMs > 0L) targetMs.coerceIn(0L, durationMs) else targetMs.coerceAtLeast(0L)
-        positionMs = clamped
-        val mp = mediaPlayerRef.value
-        if (mp != null && isPrepared && !playerFailed) {
-            runCatching {
-                mp.seekTo(clamped, MediaPlayer.SEEK_CLOSEST)
-            }
-        }
-    }
-
-    // Keep slider in sync while playing
-    LaunchedEffect(isPlaying, isPrepared) {
-        while (isPlaying && isPrepared) {
-            val mp = mediaPlayerRef.value ?: break
-            val cur = runCatching { mp.currentPosition.toLong() }.getOrNull() ?: break
-            positionMs = cur.coerceIn(0L, durationMs.coerceAtLeast(1L))
-            if (durationMs > 0L && cur >= durationMs - 80L) {
-                runCatching { mp.pause() }
-                isPlaying = false
-            }
-            delay(80)
-        }
-    }
-
-    // Stage 1 watchdog: allow generous prepareAsync time for multi-GB MP4s (e.g. moov at EOF)
-    LaunchedEffect(filePath, isPreparing, isPrepared, playerFailed) {
-        if (isPreparing && !isPrepared && !playerFailed) {
-            delay(5_000L)
-            if (!isPrepared && !playerFailed) {
-                isPlaying = false
-                releasePlayerAndSurface()
-                playerFailed = true
-            }
-        }
-    }
-
-    // Stage 2 watchdog: after onPrepared, guard against audio-only / stalled first-frame render
-    LaunchedEffect(filePath, isPrepared, playerFailed, hasRenderedFrame) {
-        if (isPrepared && !playerFailed && !hasRenderedFrame) {
-            delay(1_500L)
-            if (!playerFailed && !hasRenderedFrame) {
-                isPlaying = false
-                releasePlayerAndSurface()
-                playerFailed = true
-            }
-        }
-    }
-
-    // One-shot initialization when entering VideoFrameLoader fallback mode
-    LaunchedEffect(filePath, initialTimestampMs, lastModified, hasRenderedFrame, playerFailed) {
-        if (initialTimestampMs != null && initialPreview == null && !hasRenderedFrame && !playerFailed) {
-            initialPreview = VideoFrameLoader.loadFrame(
+    LaunchedEffect(filePath, initialTimestampMs, lastModified, controller.hasRenderedFrame, controller.failed) {
+        if (initialTimestampMs != null && initialPreview == null && !controller.hasRenderedFrame && !controller.failed) {
+            initialPreview = VideoFrameLoader.loadCachedOnly(
                 filePath = filePath,
                 timestampMs = initialTimestampMs,
-                lastModified = lastModified,
-                useCache = true
+                lastModified = lastModified
             )
         }
     }
 
-    LaunchedEffect(playerFailed, filePath) {
-        if (!playerFailed) return@LaunchedEffect
-        if (durationMs <= 0L) {
-            val dur = VideoFrameLoader.getDurationMs(filePath)
-            durationMs = dur
-            if (initialTimestampMs == null && positionMs == 0L && dur > 0L) {
-                positionMs = if (dur >= 2_000L) 1_000L else dur / 4L
+    LaunchedEffect(controller.isRefining) {
+        if (!controller.isRefining) {
+            showRefiningSpinner = false
+        } else {
+            delay(150L)
+            showRefiningSpinner = true
+        }
+    }
+
+    LaunchedEffect(controller.failed) {
+        if (!controller.failed) return@LaunchedEffect
+        val session = VideoFrameSession(File(filePath))
+        try {
+            var pos = controller.positionMs
+            val dur = controller.durationMs.takeIf { it > 0L } ?: session.durationMs()
+            fallbackDurationMs = dur
+            if (initialTimestampMs == null && pos == 0L && dur > 0L) {
+                pos = if (dur >= 2_000L) 1_000L else dur / 4L
             }
+            fallbackPositionMs = pos
+            fallbackRequests.value = FallbackRequest(pos, exact = true)
+            fallbackRequests.filterNotNull().collect { req ->
+                fallbackBusy = true
+                session.frameAt(req.positionMs, req.exact, maxWidth = 640, maxHeight = 360)?.let { bmp ->
+                    fallbackBitmap = bmp
+                    fallbackShown = req
+                }
+                fallbackBusy = false
+                fallbackAttempted = true
+            }
+        } finally {
+            session.close()
         }
-        fallbackInitialized = true
     }
 
-    // Fallback to VideoFrameLoader (including software MediaCodec) when MediaPlayer fails
-    LaunchedEffect(playerFailed, fallbackInitialized, filePath, positionMs, isDraggingSlider) {
-        if (!playerFailed || !fallbackInitialized) return@LaunchedEffect
-        if (fallbackBitmap != null) {
-            delay(if (isDraggingSlider) 60L else 40L)
-        }
-        fallbackDone = false
-        val bmp = VideoFrameLoader.loadFrame(
-            filePath = filePath,
-            timestampMs = positionMs,
-            maxWidth = 640,
-            maxHeight = 360,
-            lastModified = lastModified,
-            useCache = !isDraggingSlider,
-            fastSync = isDraggingSlider
-        )
-        if (bmp != null) fallbackBitmap = bmp
-        fallbackDone = true
-    }
+    val position = if (controller.failed) fallbackPositionMs else controller.positionMs
+    val duration = if (controller.failed) fallbackDurationMs else controller.durationMs
 
-    DisposableEffect(filePath) {
-        disposedRef.value = false
-        onDispose {
-            disposedRef.value = true
-            releasePlayerAndSurface()
+    fun stepBy(deltaMs: Long) {
+        if (!controller.failed) {
+            controller.step(deltaMs)
+        } else {
+            val raw = fallbackPositionMs + deltaMs
+            val clamped = if (fallbackDurationMs > 0L) raw.coerceIn(0L, fallbackDurationMs) else raw.coerceAtLeast(0L)
+            fallbackPositionMs = clamped
+            fallbackRequests.value = FallbackRequest(clamped, exact = true)
         }
     }
 
@@ -284,111 +179,18 @@ fun VideoFramePickerDialog(
                         .background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!playerFailed) {
+                    if (!controller.failed) {
                         AndroidView(
                             factory = { ctx ->
                                 TextureView(ctx).also { tv ->
-                                    textureViewRef.value = tv
+                                    controller.textureView = tv
                                     tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                         override fun onSurfaceTextureAvailable(
                                             surfaceTexture: SurfaceTexture,
                                             width: Int,
                                             height: Int
                                         ) {
-                                            scope.launch {
-                                                val mp = runCatching { MediaPlayer() }.getOrNull()
-                                                val preparedPlayer = if (mp == null) {
-                                                    null
-                                                } else {
-                                                    withContext(Dispatchers.IO) {
-                                                        val file = File(filePath)
-                                                        if (!file.exists() || !file.isFile) {
-                                                            runCatching { mp.release() }
-                                                            return@withContext null
-                                                        }
-                                                        runCatching {
-                                                            mp.setVolume(0f, 0f)
-                                                            mp.isLooping = false
-                                                            ParcelFileDescriptor.open(
-                                                                file,
-                                                                ParcelFileDescriptor.MODE_READ_ONLY
-                                                            ).use { pfd ->
-                                                                mp.setDataSource(pfd.fileDescriptor)
-                                                            }
-                                                            mp
-                                                        }.onFailure {
-                                                            runCatching { mp.release() }
-                                                        }.getOrNull()
-                                                    }
-                                                }
-                                                if (disposedRef.value || !tv.isAvailable) {
-                                                    runCatching { preparedPlayer?.release() }
-                                                    return@launch
-                                                }
-                                                if (preparedPlayer == null) {
-                                                    releasePlayerAndSurface()
-                                                    playerFailed = true
-                                                    return@launch
-                                                }
-                                                runCatching {
-                                                    val surface = Surface(surfaceTexture)
-                                                    surfaceRef.value = surface
-                                                    mediaPlayerRef.value = preparedPlayer
-                                                    preparedPlayer.setSurface(surface)
-                                                    preparedPlayer.setOnVideoSizeChangedListener { _, vw, vh ->
-                                                        videoWidth = vw
-                                                        videoHeight = vh
-                                                        tv.post { applyAspectFitTransform(tv, vw, vh) }
-                                                    }
-                                                    preparedPlayer.setOnPreparedListener { prepared ->
-                                                        isPreparing = false
-                                                        if (prepared.videoWidth <= 0 || prepared.videoHeight <= 0) {
-                                                            isPlaying = false
-                                                            releasePlayerAndSurface()
-                                                            playerFailed = true
-                                                            return@setOnPreparedListener
-                                                        }
-                                                        val dur = prepared.duration.toLong().coerceAtLeast(0L)
-                                                        durationMs = dur
-                                                        isPrepared = true
-                                                        val target = when {
-                                                            initialTimestampMs != null -> initialTimestampMs.coerceIn(0L, dur)
-                                                            dur >= 2_000L -> 1_000L
-                                                            dur > 0L -> dur / 4L
-                                                            else -> 0L
-                                                        }
-                                                        positionMs = target
-                                                        prepared.seekTo(target, MediaPlayer.SEEK_CLOSEST)
-                                                        awaitingFirstFlush.value = true
-                                                        runCatching { prepared.start() }
-                                                    }
-                                                    preparedPlayer.setOnCompletionListener {
-                                                        isPlaying = false
-                                                    }
-                                                    preparedPlayer.setOnInfoListener { _, what, _ ->
-                                                        if (what == MediaPlayer.MEDIA_INFO_VIDEO_NOT_PLAYING) {
-                                                            isPlaying = false
-                                                            releasePlayerAndSurface()
-                                                            playerFailed = true
-                                                            true
-                                                        } else {
-                                                            false
-                                                        }
-                                                    }
-                                                    preparedPlayer.setOnErrorListener { _, _, _ ->
-                                                        isPlaying = false
-                                                        releasePlayerAndSurface()
-                                                        playerFailed = true
-                                                        true
-                                                    }
-                                                    isPreparing = true
-                                                    preparedPlayer.prepareAsync()
-                                                }.onFailure {
-                                                    isPlaying = false
-                                                    releasePlayerAndSurface()
-                                                    playerFailed = true
-                                                }
-                                            }
+                                            controller.attach(surfaceTexture)
                                         }
 
                                         override fun onSurfaceTextureSizeChanged(
@@ -396,37 +198,23 @@ fun VideoFramePickerDialog(
                                             width: Int,
                                             height: Int
                                         ) {
-                                            applyAspectFitTransform(tv, videoWidth, videoHeight)
+                                            controller.applyAspectFit()
                                         }
 
                                         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                                            runCatching {
-                                                mediaPlayerRef.value?.setSurface(null)
-                                                surfaceRef.value?.release()
-                                                surfaceRef.value = null
-                                            }
+                                            controller.onSurfaceDestroyed()
                                             return true
                                         }
 
                                         override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-                                            hasRenderedFrame = true
-                                            if (awaitingFirstFlush.value && !isPlaying) {
-                                                awaitingFirstFlush.value = false
-                                                val mp = mediaPlayerRef.value
-                                                if (mp != null) {
-                                                    runCatching {
-                                                        if (mp.isPlaying) mp.pause()
-                                                        mp.seekTo(positionMs, MediaPlayer.SEEK_CLOSEST)
-                                                    }
-                                                }
-                                            }
+                                            controller.onSurfaceUpdated()
                                         }
                                     }
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
                         )
-                        if (!hasRenderedFrame) {
+                        if (!controller.hasRenderedFrame) {
                             val preview = initialPreview
                             if (preview != null) {
                                 Image(
@@ -438,6 +226,14 @@ fun VideoFramePickerDialog(
                             } else {
                                 CircularProgressIndicator()
                             }
+                        } else if (showRefiningSpinner) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(18.dp),
+                                strokeWidth = 2.dp
+                            )
                         }
                     } else {
                         val bmp = fallbackBitmap ?: initialPreview
@@ -448,7 +244,7 @@ fun VideoFramePickerDialog(
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (!fallbackDone) {
+                            if (fallbackBusy) {
                                 CircularProgressIndicator(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -457,7 +253,7 @@ fun VideoFramePickerDialog(
                                     strokeWidth = 2.dp
                                 )
                             }
-                        } else if (!fallbackDone) {
+                        } else if (!fallbackAttempted) {
                             CircularProgressIndicator()
                         } else {
                             Text(
@@ -478,55 +274,43 @@ fun VideoFramePickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = MimeUtils.formatTimestamp(positionMs),
+                        text = MimeUtils.formatTimestamp(position),
                         style = MaterialTheme.typography.labelLarge
                     )
-                    if (!playerFailed && isPrepared) {
-                        IconButton(
-                            onClick = {
-                                val mp = mediaPlayerRef.value ?: return@IconButton
-                                awaitingFirstFlush.value = false
-                                if (isPlaying) {
-                                    runCatching { mp.pause() }
-                                    isPlaying = false
-                                } else {
-                                    runCatching {
-                                        if (durationMs > 0L && positionMs >= durationMs - 200L) {
-                                            mp.seekTo(0L, MediaPlayer.SEEK_CLOSEST)
-                                        }
-                                        mp.start()
-                                    }
-                                    isPlaying = true
-                                }
-                            }
-                        ) {
+                    if (!controller.failed && controller.isPrepared) {
+                        IconButton(onClick = { controller.togglePlay() }) {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                imageVector = if (controller.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = null
                             )
                         }
                     }
                     Text(
-                        text = MimeUtils.formatTimestamp(durationMs),
+                        text = MimeUtils.formatTimestamp(duration),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 Slider(
-                    value = positionMs.toFloat().coerceIn(0f, durationMs.coerceAtLeast(1L).toFloat()),
-                    onValueChange = {
-                        isDraggingSlider = true
-                        if (isPlaying) {
-                            runCatching { mediaPlayerRef.value?.pause() }
-                            isPlaying = false
+                    value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
+                    onValueChange = { value ->
+                        val target = value.toLong()
+                        if (!controller.failed) {
+                            controller.scrubTo(target)
+                        } else {
+                            fallbackPositionMs = target
+                            fallbackRequests.value = FallbackRequest(target, exact = false)
                         }
-                        seekPlayerTo(it.toLong())
                     },
                     onValueChangeFinished = {
-                        isDraggingSlider = false
+                        if (!controller.failed) {
+                            controller.endScrub()
+                        } else {
+                            fallbackRequests.value = FallbackRequest(fallbackPositionMs, exact = true)
+                        }
                     },
-                    valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
+                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -534,46 +318,39 @@ fun VideoFramePickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    OutlinedButton(onClick = {
-                        isDraggingSlider = false
-                        seekPlayerTo(positionMs - 5_000L)
-                    }) {
-                        Text("-5s")
-                    }
-                    OutlinedButton(onClick = {
-                        isDraggingSlider = false
-                        seekPlayerTo(positionMs - 1_000L)
-                    }) {
-                        Text("-1s")
-                    }
-                    OutlinedButton(onClick = {
-                        isDraggingSlider = false
-                        seekPlayerTo(positionMs + 1_000L)
-                    }) {
-                        Text("+1s")
-                    }
-                    OutlinedButton(onClick = {
-                        isDraggingSlider = false
-                        seekPlayerTo(positionMs + 5_000L)
-                    }) {
-                        Text("+5s")
-                    }
+                    OutlinedButton(onClick = { stepBy(-5_000L) }) { Text("-5s") }
+                    OutlinedButton(onClick = { stepBy(-1_000L) }) { Text("-1s") }
+                    OutlinedButton(onClick = { stepBy(1_000L) }) { Text("+1s") }
+                    OutlinedButton(onClick = { stepBy(5_000L) }) { Text("+5s") }
                 }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val snapshot = captureCroppedFrame()
+                    val ts: Long
+                    val snapshot: Bitmap?
+                    if (!controller.failed) {
+                        controller.pauseIfPlaying()
+                        ts = controller.positionMs
+                        snapshot = controller.captureTrustedFrame()
+                    } else {
+                        ts = fallbackPositionMs
+                        snapshot = if (fallbackShown == FallbackRequest(ts, exact = true)) {
+                            fallbackBitmap
+                        } else {
+                            null
+                        }
+                    }
                     if (snapshot != null) {
                         VideoFrameLoader.putCached(
                             filePath = filePath,
-                            timestampMs = positionMs,
+                            timestampMs = ts,
                             source = snapshot,
                             lastModified = lastModified
                         )
                     }
-                    onConfirm(positionMs)
+                    onConfirm(ts)
                 }
             ) {
                 Text(stringResource(R.string.video_frame_bind))

@@ -3,8 +3,12 @@ package io.github.blindguesssenior.tasas.util
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaFormat
+import io.github.blindguesssenior.tasas.ui.components.PlayerSeekCommand
+import io.github.blindguesssenior.tasas.ui.components.PlayerSeekCoordinator
+import io.github.blindguesssenior.tasas.ui.components.PlayerSeekMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -218,5 +222,61 @@ class VideoFrameDecodeTest {
 
         assertTrue(shouldDecodeExactFromPrevSync(3840, 2160, 4_000_000L, 4_400_000L, fastSync = false))
         assertFalse(shouldDecodeExactFromPrevSync(3840, 2160, 4_000_000L, 5_000_000L, fastSync = false))
+    }
+
+    @Test
+    fun playerSeekCoordinator_coalescesDragSyncAndFlushesFinalExactSeek() {
+        val coordinator = PlayerSeekCoordinator(staleInFlightMs = 1_500L)
+
+        // First drag event starts immediately in SYNC mode.
+        assertEquals(
+            PlayerSeekCommand(10_000L, PlayerSeekMode.SYNC),
+            coordinator.request(10_000L, PlayerSeekMode.SYNC, nowMs = 100L)
+        )
+        assertTrue(coordinator.inFlight)
+        assertFalse(coordinator.isExactActive())
+
+        // Rapid drag events while in-flight coalesce to the latest position without issuing seeks.
+        assertNull(coordinator.request(15_000L, PlayerSeekMode.SYNC, nowMs = 120L))
+        assertNull(coordinator.request(22_000L, PlayerSeekMode.SYNC, nowMs = 140L))
+        // Slider release upgrades the pending target to EXACT.
+        assertNull(coordinator.request(22_350L, PlayerSeekMode.EXACT, nowMs = 160L))
+        assertTrue(coordinator.isExactActive())
+
+        // Completing the in-flight SYNC seek immediately dispatches only the final EXACT seek.
+        assertEquals(
+            PlayerSeekCommand(22_350L, PlayerSeekMode.EXACT),
+            coordinator.onSeekComplete(nowMs = 180L)
+        )
+        assertTrue(coordinator.inFlight)
+        assertTrue(coordinator.isExactActive())
+
+        // Final completion leaves coordinator idle and records lastCompleted.
+        assertNull(coordinator.onSeekComplete(nowMs = 450L))
+        assertFalse(coordinator.inFlight)
+        assertFalse(coordinator.isExactActive())
+        assertTrue(coordinator.isIdle())
+        assertEquals(PlayerSeekCommand(22_350L, PlayerSeekMode.EXACT), coordinator.lastCompleted)
+
+        coordinator.reset()
+        assertNull(coordinator.lastCompleted)
+    }
+
+    @Test
+    fun playerSeekCoordinator_recoversFromMissingSeekCompleteCallback() {
+        val coordinator = PlayerSeekCoordinator(staleInFlightMs = 1_500L)
+
+        assertEquals(
+            PlayerSeekCommand(5_000L, PlayerSeekMode.SYNC),
+            coordinator.request(5_000L, PlayerSeekMode.SYNC, nowMs = 1_000L)
+        )
+        assertNull(coordinator.request(9_000L, PlayerSeekMode.EXACT, nowMs = 1_100L))
+        // Before stale threshold, flushIfStale does not double-dispatch.
+        assertNull(coordinator.flushIfStale(nowMs = 2_000L))
+        // Past stale threshold, pending EXACT seek is flushed automatically.
+        assertEquals(
+            PlayerSeekCommand(9_000L, PlayerSeekMode.EXACT),
+            coordinator.flushIfStale(nowMs = 2_600L)
+        )
     }
 }

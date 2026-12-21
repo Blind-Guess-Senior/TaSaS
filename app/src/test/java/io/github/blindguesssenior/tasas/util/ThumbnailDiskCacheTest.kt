@@ -4,9 +4,16 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
 import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -19,6 +26,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -77,6 +86,67 @@ class ThumbnailDiskCacheTest {
         ThumbnailDiskCache.write("new-thumbnail", solidBitmap())
         assertEquals(0L, ThumbnailDiskCache.usageBytes())
         assertTrue(cacheDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun abandonedQueuedDecodeIsCancelledBeforeRunning() = runTest {
+        val cache = ThumbnailDecodeCache(maxSizeKiB = 64, decodeConcurrency = 1)
+        val started = CompletableDeferred<Unit>()
+        val blocker = CompletableDeferred<Unit>()
+        val bInvoked = AtomicBoolean(false)
+
+        val jobA = launch {
+            cache.getOrDecode("a") {
+                started.complete(Unit)
+                blocker.await()
+                solidBitmap()
+            }
+        }
+        started.await()
+
+        val jobB = launch {
+            cache.getOrDecode("b") {
+                bInvoked.set(true)
+                solidBitmap()
+            }
+        }
+        runCurrent()
+        jobB.cancelAndJoin()
+
+        blocker.complete(Unit)
+        jobA.join()
+
+        assertNotNull(cache.getOrDecode("c") { solidBitmap() })
+        assertFalse(bInvoked.get())
+    }
+
+    @Test
+    fun failedDecodeIsRetriedAfterTtl() = runTest {
+        var now = 0L
+        val calls = AtomicInteger(0)
+        val cache = ThumbnailDecodeCache(
+            maxSizeKiB = 64,
+            failureTtlMs = 1_000L,
+            nowMs = { now }
+        )
+
+        assertNull(cache.getOrDecode("flaky") {
+            calls.incrementAndGet()
+            null
+        })
+        assertNull(cache.getOrDecode("flaky") {
+            calls.incrementAndGet()
+            solidBitmap()
+        })
+        assertEquals(1, calls.get())
+
+        now = 1_500L
+        assertNotNull(cache.getOrDecode("flaky") {
+            calls.incrementAndGet()
+            solidBitmap()
+        })
+        assertEquals(2, calls.get())
     }
 
     private fun solidBitmap(): Bitmap =
