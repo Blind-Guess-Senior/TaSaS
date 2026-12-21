@@ -7,7 +7,8 @@ on:
 
 jobs:
   notify:
-    # Beta pre-releases already notify directly at the end of beta-release.yml
+    # Beta pre-releases (beta-release.yml) and automated stable releases (release.yml)
+    # notify F-Droid directly; this workflow covers manually published releases.
     if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
     runs-on: ubuntu-latest
     steps:

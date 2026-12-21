@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
@@ -35,6 +36,7 @@ class UserPreferencesRepository(private val context: Context) {
         val KEEP_ANDROID_OPEN_DISMISSED = booleanPreferencesKey("keep_android_open_dismissed")
         val TAG_SORT_ORDER = stringPreferencesKey("tag_sort_order")
         val TAG_GROUP_BY_COLOR = booleanPreferencesKey("tag_group_by_color")
+        val COLLAPSED_TAG_GROUP_IDS = stringSetPreferencesKey("collapsed_tag_group_ids")
         val WALLPAPER_TAG_COLORS = booleanPreferencesKey("wallpaper_tag_colors")
         val SHOW_COLOR_GROUP_NAMES = booleanPreferencesKey("show_color_group_names")
         val TAG_BAR_EXPANDED = booleanPreferencesKey("tag_bar_expanded")
@@ -55,13 +57,17 @@ class UserPreferencesRepository(private val context: Context) {
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             fileTapAction = prefs[Keys.FILE_TAP_ACTION]
                 ?.let { runCatching { FileTapAction.valueOf(it) }.getOrNull() }
-                ?: FileTapAction.OPEN_FILE,
+                ?: FileTapAction.EDIT_TAGS,
             alwaysAskOpenWith = prefs[Keys.ALWAYS_ASK_OPEN_WITH] ?: false,
             keepAndroidOpenDismissed = prefs[Keys.KEEP_ANDROID_OPEN_DISMISSED] ?: false,
             tagSortOrder = prefs[Keys.TAG_SORT_ORDER]
                 ?.let { runCatching { TagSortOrder.valueOf(it) }.getOrNull() }
                 ?: TagSortOrder.NAME_ASC,
             tagGroupByColor = prefs[Keys.TAG_GROUP_BY_COLOR] ?: false,
+            collapsedTagGroupIds = prefs[Keys.COLLAPSED_TAG_GROUP_IDS]
+                ?.mapNotNull { it.toLongOrNull() }
+                ?.toSet()
+                ?: emptySet(),
             wallpaperTagColors = prefs[Keys.WALLPAPER_TAG_COLORS] ?: false,
             showColorGroupNames = prefs[Keys.SHOW_COLOR_GROUP_NAMES] ?: false,
             tagBarExpanded = prefs[Keys.TAG_BAR_EXPANDED] ?: false,
@@ -124,6 +130,16 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setTagGroupByColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.TAG_GROUP_BY_COLOR] = enabled }
+    }
+
+    suspend fun setCollapsedTagGroupIds(groupIds: Set<Long>) {
+        context.dataStore.edit {
+            if (groupIds.isEmpty()) {
+                it.remove(Keys.COLLAPSED_TAG_GROUP_IDS)
+            } else {
+                it[Keys.COLLAPSED_TAG_GROUP_IDS] = groupIds.mapTo(HashSet()) { id -> id.toString() }
+            }
+        }
     }
 
     suspend fun setWallpaperTagColors(enabled: Boolean) {

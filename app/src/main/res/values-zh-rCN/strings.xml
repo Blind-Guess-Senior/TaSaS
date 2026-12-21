@@ -88,6 +88,10 @@
     <string name="tag_sort_created">按创建时间</string>
     <string name="tag_sort_updated">按修改时间</string>
     <string name="tag_group_by_color">按颜色分组</string>
+    <string name="tag_group_expand">展开分组</string>
+    <string name="tag_group_collapse">折叠分组</string>
+    <string name="tag_groups_expand_all">展开全部分组</string>
+    <string name="tag_groups_collapse_all">折叠全部分组</string>
     <string name="color_picker_hue">色相</string>
     <string name="color_picker_saturation">饱和度</string>
     <string name="color_picker_value">明度</string>

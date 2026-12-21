@@ -23,6 +23,7 @@ sealed interface LibraryAction {
     data class SetSortOrder(val order: SortOrder) : LibraryAction
     data class SetTagSortOrder(val order: TagSortOrder) : LibraryAction
     data class SetTagGroupByColor(val enabled: Boolean) : LibraryAction
+    data class SetCollapsedTagGroupIds(val groupIds: Set<Long>) : LibraryAction
     data class SetTagBarExpanded(val expanded: Boolean) : LibraryAction
 
     data class CreateOrAttachTag(

@@ -209,6 +209,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             is LibraryAction.SetSortOrder -> launchGuarded { prefsRepo.setSortOrder(action.order) }
             is LibraryAction.SetTagSortOrder -> launchGuarded { prefsRepo.setTagSortOrder(action.order) }
             is LibraryAction.SetTagGroupByColor -> launchGuarded { prefsRepo.setTagGroupByColor(action.enabled) }
+            is LibraryAction.SetCollapsedTagGroupIds -> launchGuarded {
+                prefsRepo.setCollapsedTagGroupIds(action.groupIds)
+            }
             is LibraryAction.SetTagBarExpanded -> launchGuarded { prefsRepo.setTagBarExpanded(action.expanded) }
             is LibraryAction.CreateOrAttachTag -> createTag(action)
             is LibraryAction.UpdateTag -> updateTag(action)
@@ -217,7 +220,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             is LibraryAction.UpdateColorGroup -> launchGuarded {
                 repo.updateColorGroup(action.groupId, action.name, action.colorArgb).getOrThrow()
             }
-            is LibraryAction.DeleteColorGroup -> launchGuarded { repo.deleteColorGroup(action.groupId) }
+            is LibraryAction.DeleteColorGroup -> launchGuarded {
+                repo.deleteColorGroup(action.groupId)
+                val collapsed = prefsRepo.preferences.first().collapsedTagGroupIds
+                if (action.groupId in collapsed) {
+                    prefsRepo.setCollapsedTagGroupIds(collapsed - action.groupId)
+                }
+            }
             is LibraryAction.SetFileTags -> setFileTags(action)
             is LibraryAction.BatchApplyTagChanges -> batchApplyTagChanges(action)
             is LibraryAction.AddFilesToWorkspace -> addFilesToWorkspace(action.workspaceId, action.fileIds)

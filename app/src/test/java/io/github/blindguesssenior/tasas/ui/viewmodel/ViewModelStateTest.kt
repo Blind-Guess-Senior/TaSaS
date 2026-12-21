@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
+import io.github.blindguesssenior.tasas.data.repository.FileTapAction
+import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.ui.screens.LibraryAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,6 +59,28 @@ class ViewModelStateTest {
     fun tearDown() {
         container.database.close()
         context.deleteDatabase(TaSaSDatabase.DB_NAME)
+    }
+
+    @Test
+    fun defaultPreferencesUseEditTagsOnTapAndPersistCollapsedGroups() = viewModelTest { store ->
+        val workspace = repo.ensureDefaultWorkspace()
+        val groupId = repo.createColorGroup(workspace, "Focus", 0xFF1565C0.toInt()).getOrThrow()
+        val prefs = container.preferencesRepository
+        prefs.setActiveWorkspaceId(workspace)
+
+        assertEquals(FileTapAction.EDIT_TAGS, UserPreferences().fileTapAction)
+        assertEquals(FileTapAction.EDIT_TAGS, prefs.preferences.first().fileTapAction)
+
+        val vm = mainViewModel(store)
+        val states = vm.libraryState
+        collectForTest(states)
+        states.first { it.colorGroups.any { group -> group.id == groupId } }
+
+        vm.onLibraryAction(LibraryAction.SetCollapsedTagGroupIds(setOf(groupId, -1L)))
+        assertEquals(setOf(groupId, -1L), prefs.preferences.first { it.collapsedTagGroupIds.isNotEmpty() }.collapsedTagGroupIds)
+
+        vm.onLibraryAction(LibraryAction.DeleteColorGroup(groupId))
+        assertEquals(setOf(-1L), prefs.preferences.first { groupId !in it.collapsedTagGroupIds }.collapsedTagGroupIds)
     }
 
     @Test

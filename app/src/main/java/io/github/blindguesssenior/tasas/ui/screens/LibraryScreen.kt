@@ -374,11 +374,13 @@ fun LibraryScreen(
             colorGroups = state.colorGroups,
             tagSortOrder = state.preferences.tagSortOrder,
             tagGroupByColor = state.preferences.tagGroupByColor,
+            collapsedGroupIds = state.preferences.collapsedTagGroupIds,
             wallpaperTagColors = wallpaperColors,
             showColorGroupNames = state.preferences.showColorGroupNames,
             onDismiss = { showTagManagerSheet = false },
             onSetSortOrder = { onAction(LibraryAction.SetTagSortOrder(it)) },
             onSetGroupByColor = { onAction(LibraryAction.SetTagGroupByColor(it)) },
+            onSetCollapsedGroupIds = { onAction(LibraryAction.SetCollapsedTagGroupIds(it)) },
             onCreateTag = { name, color, groupId -> onAction(LibraryAction.CreateOrAttachTag(name, color, groupId)) },
             onUpdateTag = { id, name, color, groupId ->
                 onAction(LibraryAction.UpdateTag(id, name, color, groupId))

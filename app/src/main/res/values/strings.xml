@@ -88,6 +88,10 @@
     <string name="tag_sort_created">Date created</string>
     <string name="tag_sort_updated">Date modified</string>
     <string name="tag_group_by_color">Group by color</string>
+    <string name="tag_group_expand">Expand group</string>
+    <string name="tag_group_collapse">Collapse group</string>
+    <string name="tag_groups_expand_all">Expand all groups</string>
+    <string name="tag_groups_collapse_all">Collapse all groups</string>
     <string name="color_picker_hue">Hue</string>
     <string name="color_picker_saturation">Saturation</string>
     <string name="color_picker_value">Brightness</string>

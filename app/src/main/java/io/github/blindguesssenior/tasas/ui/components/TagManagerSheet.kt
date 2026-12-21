@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -27,6 +28,9 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,6 +74,8 @@ import io.github.blindguesssenior.tasas.data.repository.TagItem
 import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.ui.theme.TagColorResolver
 
+private const val UNGROUPED_SECTION_COLLAPSE_ID = -1L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TagManagerSheet(
@@ -78,11 +84,13 @@ fun TagManagerSheet(
     colorGroups: List<ColorGroupItem>,
     tagSortOrder: TagSortOrder,
     tagGroupByColor: Boolean,
+    collapsedGroupIds: Set<Long>,
     wallpaperTagColors: Boolean,
     showColorGroupNames: Boolean,
     onDismiss: () -> Unit,
     onSetSortOrder: (TagSortOrder) -> Unit,
     onSetGroupByColor: (Boolean) -> Unit,
+    onSetCollapsedGroupIds: (Set<Long>) -> Unit,
     onCreateTag: (String, Int, Long?) -> Unit,
     onUpdateTag: (Long, String, Int, Long?) -> Unit,
     onRemoveTagFromWorkspace: (Long) -> Unit,
@@ -92,6 +100,20 @@ fun TagManagerSheet(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val groupsById = remember(colorGroups) { colorGroups.associateBy { it.id } }
+    val tagsByGroupId = remember(workspaceTags) {
+        workspaceTags.filter { it.colorGroupId != null }.groupBy { it.colorGroupId!! }
+    }
+    val ungroupedTags = remember(workspaceTags, groupsById) {
+        workspaceTags.filter { it.colorGroupId == null || it.colorGroupId !in groupsById }
+    }
+    val collapsibleSectionIds = remember(colorGroups, ungroupedTags) {
+        buildList {
+            colorGroups.forEach { add(it.id) }
+            if (ungroupedTags.isNotEmpty()) add(UNGROUPED_SECTION_COLLAPSE_ID)
+        }
+    }
+    val allGroupsCollapsed = collapsibleSectionIds.isNotEmpty() &&
+        collapsibleSectionIds.all { it in collapsedGroupIds }
 
     var showSortMenu by remember { mutableStateOf(false) }
     var editingTag by remember { mutableStateOf<TagItem?>(null) }
@@ -273,6 +295,28 @@ fun TagManagerSheet(
 
                 Spacer(Modifier.weight(1f))
 
+                if (tagGroupByColor && collapsibleSectionIds.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            val updated = if (allGroupsCollapsed) {
+                                collapsedGroupIds - collapsibleSectionIds.toSet()
+                            } else {
+                                collapsedGroupIds + collapsibleSectionIds
+                            }
+                            onSetCollapsedGroupIds(updated)
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (allGroupsCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                            contentDescription = stringResource(
+                                if (allGroupsCollapsed) R.string.tag_groups_expand_all else R.string.tag_groups_collapse_all
+                            ),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 VerticalDivider(
                     modifier = Modifier
                         .height(24.dp)
@@ -290,13 +334,6 @@ fun TagManagerSheet(
             HorizontalDivider()
 
             if (tagGroupByColor) {
-                val tagsByGroupId = remember(workspaceTags) {
-                    workspaceTags.filter { it.colorGroupId != null }.groupBy { it.colorGroupId!! }
-                }
-                val ungroupedTags = remember(workspaceTags, groupsById) {
-                    workspaceTags.filter { it.colorGroupId == null || it.colorGroupId !in groupsById }
-                }
-
                 LazyColumn(
                     state = groupedListState,
                     modifier = Modifier
@@ -309,6 +346,7 @@ fun TagManagerSheet(
                     colorGroups.forEach { group ->
                         val groupColor = TagColorResolver.resolveGroupColor(group, wallpaperTagColors, colorScheme)
                         val groupTags = tagsByGroupId[group.id].orEmpty()
+                        val isCollapsed = group.id in collapsedGroupIds
                         item(key = "group_header_${group.id}") {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -317,12 +355,19 @@ fun TagManagerSheet(
                                     .fillMaxWidth()
                                     .padding(top = 10.dp, bottom = 4.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { editingGroup = group }
+                                    .clickable {
+                                        val updated = if (isCollapsed) {
+                                            collapsedGroupIds - group.id
+                                        } else {
+                                            collapsedGroupIds + group.id
+                                        }
+                                        onSetCollapsedGroupIds(updated)
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                        .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -331,6 +376,18 @@ fun TagManagerSheet(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
+                                        Icon(
+                                            imageVector = if (isCollapsed) {
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                            } else {
+                                                Icons.Default.ExpandMore
+                                            },
+                                            contentDescription = stringResource(
+                                                if (isCollapsed) R.string.tag_group_expand else R.string.tag_group_collapse
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .width(4.dp)
@@ -405,27 +462,52 @@ fun TagManagerSheet(
                                 }
                             }
                         }
-                        items(groupTags, key = { it.id }) { tag ->
-                            TagSheetRow(
-                                tag = tag,
-                                resolvedColor = groupColor,
-                                groupLabel = null,
-                                onEdit = { editingTag = tag },
-                                onDelete = { onRemoveTagFromWorkspace(tag.id) },
-                                modifier = Modifier.padding(start = 12.dp)
-                            )
+                        if (!isCollapsed) {
+                            items(groupTags, key = { it.id }) { tag ->
+                                TagSheetRow(
+                                    tag = tag,
+                                    resolvedColor = groupColor,
+                                    groupLabel = null,
+                                    onEdit = { editingTag = tag },
+                                    onDelete = { onRemoveTagFromWorkspace(tag.id) },
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            }
                         }
                     }
 
                     if (ungroupedTags.isNotEmpty()) {
+                        val isUngroupedCollapsed = UNGROUPED_SECTION_COLLAPSE_ID in collapsedGroupIds
                         item(key = "ungrouped_header") {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                                    .padding(top = 12.dp, bottom = 4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val updated = if (isUngroupedCollapsed) {
+                                            collapsedGroupIds - UNGROUPED_SECTION_COLLAPSE_ID
+                                        } else {
+                                            collapsedGroupIds + UNGROUPED_SECTION_COLLAPSE_ID
+                                        }
+                                        onSetCollapsedGroupIds(updated)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
                             ) {
+                                Icon(
+                                    imageVector = if (isUngroupedCollapsed) {
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                    } else {
+                                        Icons.Default.ExpandMore
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isUngroupedCollapsed) R.string.tag_group_expand else R.string.tag_group_collapse
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Label,
                                     contentDescription = null,
@@ -444,15 +526,17 @@ fun TagManagerSheet(
                                 )
                             }
                         }
-                        items(ungroupedTags, key = { it.id }) { tag ->
-                            val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                            TagSheetRow(
-                                tag = tag,
-                                resolvedColor = resolved,
-                                groupLabel = null,
-                                onEdit = { editingTag = tag },
-                                onDelete = { onRemoveTagFromWorkspace(tag.id) }
-                            )
+                        if (!isUngroupedCollapsed) {
+                            items(ungroupedTags, key = { it.id }) { tag ->
+                                val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
+                                TagSheetRow(
+                                    tag = tag,
+                                    resolvedColor = resolved,
+                                    groupLabel = null,
+                                    onEdit = { editingTag = tag },
+                                    onDelete = { onRemoveTagFromWorkspace(tag.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -544,6 +628,10 @@ fun TagManagerSheet(
             onCreateColorGroup = onCreateColorGroup,
             onDismiss = { showCreateTag = false },
             onConfirm = { name, color, groupId ->
+                val targetSectionId = groupId ?: UNGROUPED_SECTION_COLLAPSE_ID
+                if (targetSectionId in collapsedGroupIds) {
+                    onSetCollapsedGroupIds(collapsedGroupIds - targetSectionId)
+                }
                 onCreateTag(name, color, groupId)
                 showCreateTag = false
             }

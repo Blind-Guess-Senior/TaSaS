@@ -1,0 +1,165 @@
+name: Release
+run-name: ${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || format('Release (manual · {0})', inputs.tag_name || github.ref_name) }}
+
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+      - "!v*-*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v0.6.0; leave empty to use versionName in app/build.gradle.kts)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version
+        id: check
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          GRADLE_VERSION_CODE=$(sed -n 's/.*versionCode *=.*?: *\([0-9]\+\).*/\1/p' app/build.gradle.kts | head -n 1 || true)
+          GRADLE_VERSION_NAME=$(sed -n 's/.*versionName *=.*?: *"\([0-9]\+\.[0-9]\+\.[0-9]\+\)".*/\1/p' app/build.gradle.kts | head -n 1 || true)
+
+          if [ -z "$GRADLE_VERSION_CODE" ] || [ -z "$GRADLE_VERSION_NAME" ]; then
+            echo "::error::Failed to parse versionCode/versionName from app/build.gradle.kts."
+            exit 1
+          fi
+
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+          elif [ -n "${INPUT_TAG:-}" ]; then
+            TAG_NAME="$INPUT_TAG"
+          else
+            TAG_NAME="v${GRADLE_VERSION_NAME}"
+          fi
+
+          if ! [[ "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid stable release tag '${TAG_NAME}'. Expected format vMAJOR.MINOR.PATCH (e.g. v0.6.0)."
+            exit 1
+          fi
+
+          VERSION_NAME="${TAG_NAME#v}"
+          if [ "$VERSION_NAME" != "$GRADLE_VERSION_NAME" ]; then
+            echo "::error::Tag version (${VERSION_NAME}) does not match app/build.gradle.kts versionName (${GRADLE_VERSION_NAME}). Bump versionCode and versionName first."
+            exit 1
+          fi
+
+          PREV_STABLE_TAG=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -Fxv "$TAG_NAME" | head -n 1 || true)
+
+          echo "last_tag=$PREV_STABLE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version_code=$GRADLE_VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.8"
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Build Release APK
+        id: build
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          TASAS_KEYSTORE_PASSWORD: ${{ secrets.TASAS_KEYSTORE_PASSWORD }}
+          TASAS_KEY_ALIAS: ${{ secrets.TASAS_KEY_ALIAS }}
+          TASAS_KEY_PASSWORD: ${{ secrets.TASAS_KEY_PASSWORD }}
+          TASAS_VERSION_CODE: ${{ steps.check.outputs.version_code }}
+          TASAS_VERSION_NAME: ${{ steps.check.outputs.version_name }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$TASAS_KEYSTORE_PASSWORD" ] || [ -z "$TASAS_KEY_ALIAS" ] || [ -z "$TASAS_KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets (SIGNING_KEYSTORE_BASE64, TASAS_KEYSTORE_PASSWORD, TASAS_KEY_ALIAS, TASAS_KEY_PASSWORD) are required so release updates share a consistent signature."
+            exit 1
+          fi
+          trap 'rm -f /tmp/release.keystore' EXIT
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+          export TASAS_KEYSTORE_PATH=/tmp/release.keystore
+          gradle assembleRelease --no-daemon
+
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="TaSaS-${TASAS_VERSION_NAME}.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        id: notes
+        run: |
+          TAG_NAME="${{ steps.check.outputs.tag_name }}"
+          VERSION_CODE="${{ steps.check.outputs.version_code }}"
+          LAST_TAG="${{ steps.check.outputs.last_tag }}"
+          EN_CHANGELOG="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+          ZH_CHANGELOG="fastlane/metadata/android/zh-CN/changelogs/${VERSION_CODE}.txt"
+
+          {
+            echo "## TaSaS ${TAG_NAME}"
+            if [ -f "$ZH_CHANGELOG" ]; then
+              echo ""
+              cat "$ZH_CHANGELOG"
+            fi
+            if [ -f "$EN_CHANGELOG" ]; then
+              echo ""
+              cat "$EN_CHANGELOG"
+            fi
+
+            echo ""
+            echo "## Changes"
+            if [ -n "$LAST_TAG" ]; then
+              CHANGES=$(git log "${LAST_TAG}..HEAD" --pretty=format:"- %s (%h)")
+            else
+              CHANGES=$(git log -n 20 --pretty=format:"- %s (%h)")
+            fi
+            if [ -z "$CHANGES" ]; then
+              CHANGES="- Release $(git rev-parse --short HEAD)"
+            fi
+            echo "$CHANGES"
+          } > /tmp/release_notes.md
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="${{ steps.check.outputs.tag_name }}"
+          if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null; then
+            gh release create "$TAG_NAME" \
+              "${{ steps.build.outputs.apk_path }}" \
+              --verify-tag \
+              --title "TaSaS ${TAG_NAME}" \
+              --notes-file /tmp/release_notes.md
+          else
+            gh release create "$TAG_NAME" \
+              "${{ steps.build.outputs.apk_path }}" \
+              --target "${{ github.sha }}" \
+              --title "TaSaS ${TAG_NAME}" \
+              --notes-file /tmp/release_notes.md
+          fi
+
+      - name: Notify F-Droid Repo
+        env:
+          GH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::FDROID_DISPATCH_TOKEN is not set; skipping automatic F-Droid repo trigger."
+            exit 0
+          fi
+          gh workflow run deploy.yml --repo Blind-Guess-Senior/fdroid
