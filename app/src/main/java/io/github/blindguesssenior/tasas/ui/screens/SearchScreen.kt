@@ -468,12 +468,15 @@ fun SearchScreen(
                                         }
                                     }
                                 } else {
-                                    FileActions.openWithDefaultApp(
-                                        context = context,
-                                        filePath = hit.file.filePath,
-                                        mimeType = hit.file.mimeType,
-                                        alwaysAsk = alwaysAskOpenWith
-                                    )
+                                    if (!FileActions.openWithDefaultApp(
+                                            context = context,
+                                            filePath = hit.file.filePath,
+                                            mimeType = hit.file.mimeType,
+                                            alwaysAsk = alwaysAskOpenWith
+                                        )
+                                    ) {
+                                        Toast.makeText(context, R.string.err_no_file_app, Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         )

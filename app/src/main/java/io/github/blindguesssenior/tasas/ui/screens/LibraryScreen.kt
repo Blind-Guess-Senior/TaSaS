@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,7 +84,7 @@ fun LibraryScreen(
 
     var showWorkspaceSheet by remember { mutableStateOf(false) }
     var showTagManagerSheet by remember { mutableStateOf(false) }
-    var taggingFileId by remember { mutableStateOf<Long?>(null) }
+    var taggingFileId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showBatchTagSheet by remember { mutableStateOf(false) }
     var addToWorkspaceFileIds by remember { mutableStateOf<Collection<Long>?>(null) }
 

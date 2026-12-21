@@ -41,10 +41,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,20 +88,41 @@ fun SingleFileTagSheet(
     val initialPageIndices = remember(file.id) { file.tags.associate { it.id to it.pageIndex } }
     val initialChildPaths = remember(file.id) { file.tags.associate { it.id to it.childPath } }
 
-    var selectedIds by remember(file.id) { mutableStateOf(initialIds) }
-    var draftTimestamps by remember(file.id) { mutableStateOf(initialTimestamps) }
-    var draftPageIndices by remember(file.id) { mutableStateOf(initialPageIndices) }
-    var draftChildPaths by remember(file.id) { mutableStateOf(initialChildPaths) }
-    var newTagName by remember { mutableStateOf("") }
-    var activeGroupFilterId by remember(file.id) { mutableStateOf<Long?>(null) }
-    var reorderExpanded by remember(file.id) { mutableStateOf(false) }
-    var frameSectionExpanded by remember(file.id) { mutableStateOf(false) }
-    var pdfSectionExpanded by remember(file.id) { mutableStateOf(false) }
-    var pickingFrameForTag by remember { mutableStateOf<TagItem?>(null) }
+    var selectedIds by rememberSaveable(
+        file.id,
+        stateSaver = listSaver(save = { it }, restore = { it.toList() })
+    ) { mutableStateOf(initialIds) }
+    var draftTimestamps by rememberSaveable(
+        file.id,
+        stateSaver = mapSaver(
+            save = { map -> map.entries.associate { (k, v) -> k.toString() to v } },
+            restore = { saved -> saved.entries.associate { (k, v) -> k.toLong() to (v as? Long) } }
+        )
+    ) { mutableStateOf(initialTimestamps) }
+    var draftPageIndices by rememberSaveable(
+        file.id,
+        stateSaver = mapSaver(
+            save = { map -> map.entries.associate { (k, v) -> k.toString() to v } },
+            restore = { saved -> saved.entries.associate { (k, v) -> k.toLong() to (v as? Int) } }
+        )
+    ) { mutableStateOf(initialPageIndices) }
+    var draftChildPaths by rememberSaveable(
+        file.id,
+        stateSaver = mapSaver(
+            save = { map -> map.entries.associate { (k, v) -> k.toString() to v } },
+            restore = { saved -> saved.entries.associate { (k, v) -> k.toLong() to (v as? String) } }
+        )
+    ) { mutableStateOf(initialChildPaths) }
+    var newTagName by rememberSaveable(file.id) { mutableStateOf("") }
+    var activeGroupFilterId by rememberSaveable(file.id) { mutableStateOf<Long?>(null) }
+    var reorderExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
+    var frameSectionExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
+    var pdfSectionExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
+    var pickingFrameForTagId by rememberSaveable(file.id) { mutableStateOf<Long?>(null) }
     var pickingPageForTag by remember { mutableStateOf<TagItem?>(null) }
 
-    var folderSectionExpanded by remember(file.id) { mutableStateOf(false) }
-    var pickingChildForTag by remember(file.id) { mutableStateOf<TagItem?>(null) }
+    var folderSectionExpanded by rememberSaveable(file.id) { mutableStateOf(false) }
+    var pickingChildForTag by remember { mutableStateOf<TagItem?>(null) }
 
     val isVideo = remember(file.mimeType, file.isMissing) {
         MimeUtils.isVideo(file.mimeType) && !file.isMissing
@@ -346,7 +371,7 @@ fun SingleFileTagSheet(
                             draftTimestamps[tag.id]?.let(MimeUtils::formatTimestamp)
                         },
                         unsetLabel = stringResource(R.string.video_frame_unset),
-                        onPickTag = { pickingFrameForTag = it },
+                        onPickTag = { pickingFrameForTagId = it.id },
                         preview = { tag ->
                             draftTimestamps[tag.id]?.let { timestamp ->
                                 FileThumbnail(
@@ -412,18 +437,28 @@ fun SingleFileTagSheet(
         )
     }
 
-    pickingFrameForTag?.let { tag ->
-        VideoFramePickerDialog(
-            filePath = file.filePath,
-            tagName = tag.name,
-            initialTimestampMs = draftTimestamps[tag.id],
-            lastModified = file.lastModified,
-            onDismiss = { pickingFrameForTag = null },
-            onConfirm = { ts ->
-                draftTimestamps = draftTimestamps + (tag.id to ts)
-                pickingFrameForTag = null
-            }
-        )
+    LaunchedEffect(pickingFrameForTagId, tagLookup) {
+        val tagId = pickingFrameForTagId
+        if (tagId != null && tagLookup[tagId] == null) {
+            pickingFrameForTagId = null
+        }
+    }
+
+    pickingFrameForTagId?.let { tagId ->
+        val tag = tagLookup[tagId]
+        if (tag != null) {
+            VideoFramePickerDialog(
+                filePath = file.filePath,
+                tagName = tag.name,
+                initialTimestampMs = draftTimestamps[tag.id],
+                lastModified = file.lastModified,
+                onDismiss = { pickingFrameForTagId = null },
+                onConfirm = { ts ->
+                    draftTimestamps = draftTimestamps + (tag.id to ts)
+                    pickingFrameForTagId = null
+                }
+            )
+        }
     }
 
     pickingPageForTag?.let { tag ->

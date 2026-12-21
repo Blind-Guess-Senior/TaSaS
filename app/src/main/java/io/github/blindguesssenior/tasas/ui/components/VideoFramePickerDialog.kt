@@ -1,8 +1,8 @@
 package io.github.blindguesssenior.tasas.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.SurfaceTexture
-import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -37,6 +40,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,16 +49,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import io.github.blindguesssenior.tasas.util.VideoFrameLoader
 import io.github.blindguesssenior.tasas.util.VideoFrameSession
+import io.github.blindguesssenior.tasas.util.defaultRepresentativeTimestampsMs
+import io.github.blindguesssenior.tasas.util.isNearBlackBitmap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import java.io.File
 
 private data class FallbackRequest(
@@ -62,9 +75,9 @@ private data class FallbackRequest(
 )
 
 /**
- * Video frame picker backed by [VideoFramePlayerController] (hardware MediaPlayer + TextureView),
- * with automatic fallback to a stateful [VideoFrameSession] when MediaPlayer cannot open or
- * render the stream.
+ * Video frame picker backed by [VideoFramePlayerController] (local Media3 ExoPlayer +
+ * DAR-sized SurfaceView + async PixelCopy), with automatic fallback to a warm-reused
+ * [VideoFrameSession] when ExoPlayer cannot open, seek, or decode the stream.
  */
 @Composable
 fun VideoFramePickerDialog(
@@ -75,10 +88,35 @@ fun VideoFramePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Long?) -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val controller = remember(filePath) {
-        VideoFramePlayerController(filePath, initialTimestampMs, scope)
+
+    var savedPositionMs by rememberSaveable(filePath, initialTimestampMs) {
+        mutableLongStateOf(initialTimestampMs ?: 0L)
     }
+    var savedMuted by rememberSaveable(filePath) {
+        mutableStateOf(true)
+    }
+    var savedCheckedBlackIntro by rememberSaveable(filePath, initialTimestampMs) {
+        mutableStateOf(initialTimestampMs != null)
+    }
+
+    val controller = remember(filePath, initialTimestampMs) {
+        VideoFramePlayerController(
+            context = context.applicationContext,
+            filePath = filePath,
+            initialTimestampMs = initialTimestampMs,
+            initialPositionMs = savedPositionMs,
+            initialMuted = savedMuted,
+            initialCheckedBlackIntro = savedCheckedBlackIntro,
+            scope = scope
+        )
+    }
+    val currentController by rememberUpdatedState(controller)
+
+    var surfaceViewRef by remember(filePath) { mutableStateOf<SurfaceView?>(null) }
+    var isConfirming by remember(filePath) { mutableStateOf(false) }
 
     var initialPreview by remember(filePath, initialTimestampMs, lastModified) {
         mutableStateOf(
@@ -89,22 +127,66 @@ fun VideoFramePickerDialog(
     }
     var showRefiningSpinner by remember(filePath) { mutableStateOf(false) }
 
-    var fallbackPositionMs by remember(filePath, initialTimestampMs) {
+    var fallbackPositionMs by rememberSaveable(filePath, initialTimestampMs) {
         mutableLongStateOf(initialTimestampMs ?: 0L)
     }
     var fallbackDurationMs by remember(filePath) { mutableLongStateOf(0L) }
     var fallbackBitmap by remember(filePath) { mutableStateOf<Bitmap?>(null) }
-    var fallbackShown by remember(filePath) { mutableStateOf<FallbackRequest?>(null) }
+    var fallbackShownExactTs by remember(filePath) { mutableStateOf<Long?>(null) }
     var fallbackBusy by remember(filePath) { mutableStateOf(false) }
-    var fallbackAttempted by remember(filePath) { mutableStateOf(false) }
+    var fallbackAttempted by rememberSaveable(filePath, initialTimestampMs) { mutableStateOf(false) }
+    var fallbackActive by remember(filePath) { mutableStateOf(true) }
     val fallbackRequests = remember(filePath) { MutableStateFlow<FallbackRequest?>(null) }
 
-    DisposableEffect(filePath) {
+    LaunchedEffect(controller.positionMs, controller.failed) {
+        if (!controller.failed) {
+            savedPositionMs = controller.positionMs
+        }
+    }
+    LaunchedEffect(controller.isMuted) {
+        savedMuted = controller.isMuted
+    }
+    LaunchedEffect(controller.checkedBlackIntro) {
+        savedCheckedBlackIntro = controller.checkedBlackIntro
+    }
+
+    DisposableEffect(Unit) {
         VideoFrameLoader.enterInteractive()
         onDispose {
-            controller.release()
             VideoFrameLoader.exitInteractive()
         }
+    }
+
+    DisposableEffect(controller) {
+        onDispose {
+            controller.release()
+        }
+    }
+
+    LaunchedEffect(controller, surfaceViewRef) {
+        val sv = surfaceViewRef ?: return@LaunchedEffect
+        if (sv.holder.surface.isValid) {
+            controller.attachSurfaceView(sv)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> controller.onPause()
+                Lifecycle.Event.ON_STOP -> {
+                    controller.onStop()
+                    fallbackActive = false
+                }
+                Lifecycle.Event.ON_START -> {
+                    controller.onStart(surfaceViewRef)
+                    fallbackActive = true
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(filePath, initialTimestampMs, lastModified, controller.hasRenderedFrame, controller.failed) {
@@ -126,23 +208,34 @@ fun VideoFramePickerDialog(
         }
     }
 
-    LaunchedEffect(controller.failed) {
-        if (!controller.failed) return@LaunchedEffect
+    LaunchedEffect(controller.failed, fallbackActive) {
+        if (!controller.failed || !fallbackActive) return@LaunchedEffect
         val session = VideoFrameSession(File(filePath))
         try {
-            var pos = controller.positionMs
+            var pos = if (fallbackAttempted) fallbackPositionMs else controller.positionMs
             val dur = controller.durationMs.takeIf { it > 0L } ?: session.durationMs()
             fallbackDurationMs = dur
-            if (initialTimestampMs == null && pos == 0L && dur > 0L) {
-                pos = if (dur >= 2_000L) 1_000L else dur / 4L
+            if (initialTimestampMs == null && !fallbackAttempted && pos == 0L && dur > 0L) {
+                val candidates = listOf(if (dur >= 2_000L) 1_000L else dur / 4L) +
+                    defaultRepresentativeTimestampsMs(dur)
+                for (cand in candidates.distinct()) {
+                    val probe = session.frameAt(cand, exact = false, maxWidth = 320, maxHeight = 180)
+                    pos = cand
+                    if (probe != null && !isNearBlackBitmap(probe.bitmap)) {
+                        probe.bitmap.recycle()
+                        break
+                    }
+                    probe?.bitmap?.recycle()
+                }
             }
             fallbackPositionMs = pos
             fallbackRequests.value = FallbackRequest(pos, exact = true)
-            fallbackRequests.filterNotNull().collect { req ->
+            fallbackRequests.filterNotNull().collectLatest { req ->
                 fallbackBusy = true
-                session.frameAt(req.positionMs, req.exact, maxWidth = 640, maxHeight = 360)?.let { bmp ->
-                    fallbackBitmap = bmp
-                    fallbackShown = req
+                val result = session.frameAt(req.positionMs, req.exact, maxWidth = 640, maxHeight = 640)
+                if (result != null) {
+                    fallbackBitmap = result.bitmap
+                    fallbackShownExactTs = if (req.exact && result.exact) req.positionMs else null
                 }
                 fallbackBusy = false
                 fallbackAttempted = true
@@ -167,7 +260,7 @@ fun VideoFramePickerDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isConfirming) onDismiss() },
         title = { Text(stringResource(R.string.video_frame_picker_title, tagName)) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -180,40 +273,43 @@ fun VideoFramePickerDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!controller.failed) {
-                        AndroidView(
-                            factory = { ctx ->
-                                TextureView(ctx).also { tv ->
-                                    controller.textureView = tv
-                                    tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                                        override fun onSurfaceTextureAvailable(
-                                            surfaceTexture: SurfaceTexture,
-                                            width: Int,
-                                            height: Int
-                                        ) {
-                                            controller.attach(surfaceTexture)
-                                        }
+                        val dar = controller.displayAspectRatio.coerceIn(0.2f, 5f)
+                        val containerAspect = 16f / 9f
+                        val surfaceModifier = if (dar >= containerAspect) {
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(dar)
+                        } else {
+                            Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(dar)
+                        }
+                        Box(modifier = surfaceModifier) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    SurfaceView(ctx).also { sv ->
+                                        surfaceViewRef = sv
+                                        sv.holder.addCallback(object : SurfaceHolder.Callback {
+                                            override fun surfaceCreated(holder: SurfaceHolder) {
+                                                currentController.attachSurfaceView(sv)
+                                            }
 
-                                        override fun onSurfaceTextureSizeChanged(
-                                            surface: SurfaceTexture,
-                                            width: Int,
-                                            height: Int
-                                        ) {
-                                            controller.applyAspectFit()
-                                        }
+                                            override fun surfaceChanged(
+                                                holder: SurfaceHolder,
+                                                format: Int,
+                                                width: Int,
+                                                height: Int
+                                            ) = Unit
 
-                                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                                            controller.onSurfaceDestroyed()
-                                            return true
-                                        }
-
-                                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-                                            controller.onSurfaceUpdated()
-                                        }
+                                            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                                currentController.detachSurfaceView(sv)
+                                            }
+                                        })
                                     }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         if (!controller.hasRenderedFrame) {
                             val preview = initialPreview
                             if (preview != null) {
@@ -278,15 +374,31 @@ fun VideoFramePickerDialog(
                         style = MaterialTheme.typography.labelLarge
                     )
                     if (!controller.failed && controller.isPrepared) {
-                        IconButton(onClick = { controller.togglePlay() }) {
-                            Icon(
-                                imageVector = if (controller.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = null
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { controller.togglePlay() }) {
+                                Icon(
+                                    imageVector = if (controller.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (controller.isPlaying) R.string.video_frame_pause else R.string.video_frame_play
+                                    )
+                                )
+                            }
+                            IconButton(onClick = { controller.toggleMute() }) {
+                                Icon(
+                                    imageVector = if (controller.isMuted) {
+                                        Icons.AutoMirrored.Filled.VolumeOff
+                                    } else {
+                                        Icons.AutoMirrored.Filled.VolumeUp
+                                    },
+                                    contentDescription = stringResource(
+                                        if (controller.isMuted) R.string.video_frame_unmute else R.string.video_frame_mute
+                                    )
+                                )
+                            }
                         }
                     }
                     Text(
-                        text = MimeUtils.formatTimestamp(duration),
+                        text = if (duration > 0L) MimeUtils.formatTimestamp(duration) else "--:--",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -294,6 +406,7 @@ fun VideoFramePickerDialog(
 
                 Slider(
                     value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
+                    enabled = duration > 0L,
                     onValueChange = { value ->
                         val target = value.toLong()
                         if (!controller.failed) {
@@ -327,30 +440,35 @@ fun VideoFramePickerDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !isConfirming,
                 onClick = {
-                    val ts: Long
-                    val snapshot: Bitmap?
-                    if (!controller.failed) {
-                        controller.pauseIfPlaying()
-                        ts = controller.positionMs
-                        snapshot = controller.captureTrustedFrame()
-                    } else {
-                        ts = fallbackPositionMs
-                        snapshot = if (fallbackShown == FallbackRequest(ts, exact = true)) {
-                            fallbackBitmap
-                        } else {
-                            null
+                    if (isConfirming) return@TextButton
+                    isConfirming = true
+                    scope.launch {
+                        try {
+                            val ts: Long
+                            val snapshot: Bitmap?
+                            if (!controller.failed) {
+                                controller.pauseIfPlaying()
+                                ts = controller.positionMs
+                                snapshot = controller.captureTrustedFrame(maxWidth = 360, maxHeight = 360)
+                            } else {
+                                ts = fallbackPositionMs
+                                snapshot = if (fallbackShownExactTs == ts) fallbackBitmap else null
+                            }
+                            if (snapshot != null) {
+                                VideoFrameLoader.putCached(
+                                    filePath = filePath,
+                                    timestampMs = ts,
+                                    source = snapshot,
+                                    lastModified = lastModified
+                                )
+                            }
+                            onConfirm(ts)
+                        } finally {
+                            isConfirming = false
                         }
                     }
-                    if (snapshot != null) {
-                        VideoFrameLoader.putCached(
-                            filePath = filePath,
-                            timestampMs = ts,
-                            source = snapshot,
-                            lastModified = lastModified
-                        )
-                    }
-                    onConfirm(ts)
                 }
             ) {
                 Text(stringResource(R.string.video_frame_bind))
@@ -359,14 +477,14 @@ fun VideoFramePickerDialog(
         dismissButton = {
             Row {
                 if (initialTimestampMs != null) {
-                    TextButton(onClick = { onConfirm(null) }) {
+                    TextButton(enabled = !isConfirming, onClick = { onConfirm(null) }) {
                         Text(
                             stringResource(R.string.video_frame_clear),
                             color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(enabled = !isConfirming, onClick = onDismiss) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }

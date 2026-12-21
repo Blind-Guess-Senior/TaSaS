@@ -111,6 +111,10 @@
     <string name="video_frame_clear">清除帧标记</string>
     <string name="video_frame_unset">未绑定</string>
     <string name="video_frame_unsupported">暂不支持预览此视频编码</string>
+    <string name="video_frame_mute">静音</string>
+    <string name="video_frame_unmute">取消静音</string>
+    <string name="video_frame_play">播放</string>
+    <string name="video_frame_pause">暂停</string>
     <string name="pdf_page_section_title">PDF 页码标记</string>
     <string name="pdf_page_picker_title">绑定 PDF 页码 · %1$s</string>
     <string name="pdf_page_label">第 %1$d 页</string>
@@ -247,6 +251,7 @@
     <string name="folder_child_unset">未绑定文件</string>
     <string name="folder_child_clear">清除绑定</string>
     <string name="item_type_folder">文件夹</string>
+    <string name="err_no_file_app">没有可打开此文件的应用</string>
     <string name="err_no_folder_app">没有可打开此文件夹的应用</string>
     <string name="watched_folders_mode_files">文件模式</string>
     <string name="watched_folders_mode_folders">文件夹模式</string>

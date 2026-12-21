@@ -143,7 +143,11 @@ internal fun LibraryFileItem(
                     }
                 }
             }
-            else -> FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAsk)
+            else -> {
+                if (!FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAsk)) {
+                    Toast.makeText(context, R.string.err_no_file_app, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 

@@ -111,6 +111,10 @@
     <string name="video_frame_clear">Clear frame</string>
     <string name="video_frame_unset">No frame</string>
     <string name="video_frame_unsupported">Cannot preview this video codec</string>
+    <string name="video_frame_mute">Mute</string>
+    <string name="video_frame_unmute">Unmute</string>
+    <string name="video_frame_play">Play</string>
+    <string name="video_frame_pause">Pause</string>
     <string name="pdf_page_section_title">PDF page tags</string>
     <string name="pdf_page_picker_title">Bind page · %1$s</string>
     <string name="pdf_page_label">Page %1$d</string>
@@ -247,6 +251,7 @@
     <string name="folder_child_unset">No file linked</string>
     <string name="folder_child_clear">Clear link</string>
     <string name="item_type_folder">Folder</string>
+    <string name="err_no_file_app">No app can open this file</string>
     <string name="err_no_folder_app">No app can open this folder</string>
     <string name="watched_folders_mode_files">Files</string>
     <string name="watched_folders_mode_folders">Folders</string>

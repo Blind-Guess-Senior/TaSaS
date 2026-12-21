@@ -1,117 +1,77 @@
 package io.github.blindguesssenior.tasas.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Matrix
-import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
-import android.os.ParcelFileDescriptor
+import android.media.AudioAttributes as PlatformAudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
-import android.view.Surface
-import android.view.TextureView
+import android.view.PixelCopy
+import android.view.SurfaceView
+import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import io.github.blindguesssenior.tasas.util.defaultRepresentativeTimestampsMs
+import io.github.blindguesssenior.tasas.util.fitDisplaySize
+import io.github.blindguesssenior.tasas.util.isNearBlackBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-
-internal enum class PlayerSeekMode { SYNC, EXACT }
-
-internal data class PlayerSeekCommand(
-    val targetMs: Long,
-    val mode: PlayerSeekMode
-)
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Coalesces rapid seek requests so high-resolution/long-GOP videos never build up a
- * backlog of overlapping [MediaPlayer.SEEK_CLOSEST] calls while scrubbing.
+ * Main-thread controller for local-only [ExoPlayer] (Media3) + DAR-sized [SurfaceView]
+ * inside [VideoFramePickerDialog].
+ * - Strictly offline: uses [FileDataSource.Factory] + [DefaultExtractorsFactory] only.
+ * - Muted by default with zero AudioFocus theft; requests transient focus only when unmuted + playing.
+ * - Two-stage initial seek (fast SYNC preview -> EXACT refine) and automatic black-intro skipping
+ *   when [initialTimestampMs] is null.
+ * - Full lifecycle support: releases decoder completely on [onStop] and restores on [onStart].
+ * - Async [PixelCopy] snapshot capture sized directly to the video's DAR.
  */
-internal class PlayerSeekCoordinator(
-    private val staleInFlightMs: Long = 1_500L
-) {
-    var inFlight: Boolean = false
-        private set
-    var lastCompleted: PlayerSeekCommand? = null
-        private set
-    private var inFlightCommand: PlayerSeekCommand? = null
-    private var inFlightStartedAtMs: Long = 0L
-    private var pending: PlayerSeekCommand? = null
-
-    fun hasPending(): Boolean = pending != null
-
-    fun isIdle(): Boolean = !inFlight && pending == null
-
-    fun isExactActive(): Boolean =
-        (inFlight && inFlightCommand?.mode == PlayerSeekMode.EXACT) ||
-            pending?.mode == PlayerSeekMode.EXACT
-
-    fun request(targetMs: Long, mode: PlayerSeekMode, nowMs: Long): PlayerSeekCommand? {
-        if (inFlight && nowMs - inFlightStartedAtMs < staleInFlightMs) {
-            pending = PlayerSeekCommand(targetMs, mode)
-            return null
-        }
-        return start(PlayerSeekCommand(targetMs, mode), nowMs)
-    }
-
-    fun onSeekComplete(nowMs: Long): PlayerSeekCommand? {
-        lastCompleted = inFlightCommand
-        val next = pending ?: run {
-            inFlight = false
-            inFlightCommand = null
-            return null
-        }
-        pending = null
-        return start(next, nowMs)
-    }
-
-    fun flushIfStale(nowMs: Long): PlayerSeekCommand? {
-        val next = pending ?: return null
-        if (inFlight && nowMs - inFlightStartedAtMs < staleInFlightMs) return null
-        pending = null
-        return start(next, nowMs)
-    }
-
-    fun reset() {
-        inFlight = false
-        inFlightCommand = null
-        lastCompleted = null
-        inFlightStartedAtMs = 0L
-        pending = null
-    }
-
-    private fun start(cmd: PlayerSeekCommand, nowMs: Long): PlayerSeekCommand {
-        inFlight = true
-        inFlightCommand = cmd
-        inFlightStartedAtMs = nowMs
-        pending = null
-        return cmd
-    }
-}
-
-/**
- * Main-thread controller for [MediaPlayer] + [TextureView] inside [VideoFramePickerDialog].
- * Relies on NuPlayer's paused seek-preview rendering (minSdk 30) with a one-shot start/pause
- * nudge fallback, coalesces SYNC/EXACT seeks, and validates whether the visible TextureView
- * frame matches [positionMs] before trusting it as a cached thumbnail snapshot.
- */
+@OptIn(UnstableApi::class)
 internal class VideoFramePlayerController(
+    private val context: Context,
     private val filePath: String,
     private val initialTimestampMs: Long?,
+    initialPositionMs: Long,
+    initialMuted: Boolean,
+    initialCheckedBlackIntro: Boolean = initialTimestampMs != null,
     private val scope: CoroutineScope
 ) {
     var durationMs by mutableLongStateOf(0L)
         private set
-    var positionMs by mutableLongStateOf(initialTimestampMs ?: 0L)
+    var positionMs by mutableLongStateOf(initialPositionMs.coerceAtLeast(0L))
         private set
     var isPrepared by mutableStateOf(false)
         private set
     var isPlaying by mutableStateOf(false)
+        private set
+    var isMuted by mutableStateOf(initialMuted)
         private set
     var hasRenderedFrame by mutableStateOf(false)
         private set
@@ -119,163 +79,115 @@ internal class VideoFramePlayerController(
         private set
     var isRefining by mutableStateOf(false)
         private set
-    var videoWidth by mutableIntStateOf(0)
+    var displayAspectRatio by mutableFloatStateOf(16f / 9f)
         private set
-    var videoHeight by mutableIntStateOf(0)
+    var checkedBlackIntro by mutableStateOf(initialCheckedBlackIntro)
         private set
-    var textureView: TextureView? = null
 
-    private var player: MediaPlayer? = null
-    private var surface: Surface? = null
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS ||
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        ) {
+            pause()
+        }
+    }
+
+    private var player: ExoPlayer? = null
+    private var surfaceView: SurfaceView? = null
     private val seeks = PlayerSeekCoordinator()
     private var released = false
-    private var nudging = false
-    private var nudged = false
-    private var renderedSinceSeekIdle = false
+    private var stopped = false
+    private var initialStagePendingRefine = false
+    private var initialSeekIssued = false
+    private var blackIntroCandidates: List<Long> = emptyList()
+    private var blackIntroIndex = 0
+    private var awaitingBlackCheck = false
     private var frameTrustedAfterPause = false
-    private var watchdog: Job? = null
+    private var renderedForLastExact = false
+    private var inFlightGeneration = 0L
+    private var barrierReachedGeneration = 0L
     private var poller: Job? = null
     private var staleFlush: Job? = null
+    private var blackCheckJob: Job? = null
+    private var prepareWatchdog: Job? = null
 
-    fun attach(texture: SurfaceTexture) {
-        if (released || player != null || failed) return
-        scope.launch {
-            val mp = runCatching { MediaPlayer() }.getOrNull()
-            val preparedPlayer = if (mp == null) {
-                null
-            } else {
-                withContext(Dispatchers.IO) {
-                    val file = File(filePath)
-                    if (!file.exists() || !file.isFile) {
-                        runCatching { mp.release() }
-                        return@withContext null
-                    }
-                    runCatching {
-                        mp.setVolume(0f, 0f)
-                        mp.isLooping = false
-                        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                            mp.setDataSource(pfd.fileDescriptor)
-                        }
-                        mp
-                    }.onFailure {
-                        runCatching { mp.release() }
-                    }.getOrNull()
-                }
-            }
-            if (released) {
-                runCatching { preparedPlayer?.release() }
-                return@launch
-            }
-            if (preparedPlayer == null) {
-                fail()
-                return@launch
-            }
-            if (failed || player != null) {
-                runCatching { preparedPlayer.release() }
-                return@launch
-            }
-            runCatching {
-                val createdSurface = Surface(texture)
-                surface = createdSurface
-                player = preparedPlayer
-                preparedPlayer.setSurface(createdSurface)
-                preparedPlayer.setOnVideoSizeChangedListener { _, vw, vh ->
-                    if (vw > 0 && vh > 0) {
-                        videoWidth = vw
-                        videoHeight = vh
-                        textureView?.post { applyAspectFit() }
-                    }
-                }
-                preparedPlayer.setOnSeekCompleteListener { mpReady ->
-                    val next = seeks.onSeekComplete(SystemClock.elapsedRealtime())
-                    if (next != null) {
-                        execute(mpReady, next)
-                    } else {
-                        renderedSinceSeekIdle = false
-                        staleFlush?.cancel()
-                        staleFlush = null
-                    }
-                    updateRefining()
-                }
-                preparedPlayer.setOnPreparedListener { prepared ->
-                    isPrepared = true
-                    val dur = prepared.duration.toLong().coerceAtLeast(0L)
-                    durationMs = dur
-                    val noVideoTrack = runCatching {
-                        prepared.trackInfo.none { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO }
-                    }.getOrDefault(false)
-                    if (noVideoTrack) {
-                        fail()
-                        return@setOnPreparedListener
-                    }
-                    val target = initialTimestampMs?.coerceIn(0L, dur)
-                        ?: if (dur >= 2_000L) 1_000L else dur / 4L
-                    seekTo(target, PlayerSeekMode.EXACT)
-                    armWatchdog(FIRST_FRAME_TIMEOUT_MS) { nudge() }
-                }
-                preparedPlayer.setOnInfoListener { _, what, _ ->
-                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_NOT_PLAYING && !hasRenderedFrame) {
-                        fail()
-                        true
-                    } else {
-                        false
-                    }
-                }
-                preparedPlayer.setOnErrorListener { _, _, _ ->
-                    fail()
-                    true
-                }
-                preparedPlayer.setOnCompletionListener {
-                    isPlaying = false
-                    poller?.cancel()
-                    poller = null
-                }
-                preparedPlayer.prepareAsync()
-                armWatchdog(PREPARE_TIMEOUT_MS) { fail() }
-            }.onFailure {
-                fail()
+    fun attachSurfaceView(sv: SurfaceView) {
+        surfaceView = sv
+        if (released || failed) return
+        if (player == null && !stopped) {
+            initPlayer()
+        }
+        player?.setVideoSurfaceView(sv)
+    }
+
+    fun detachSurfaceView(sv: SurfaceView) {
+        if (surfaceView === sv) {
+            surfaceView = null
+        }
+        player?.clearVideoSurfaceView(sv)
+    }
+
+    fun onStart(sv: SurfaceView? = surfaceView) {
+        if (released || failed) return
+        surfaceView = sv ?: surfaceView
+        if (stopped) {
+            stopped = false
+            if (player == null) {
+                initPlayer()
+                surfaceView?.let { player?.setVideoSurfaceView(it) }
             }
         }
     }
 
-    fun onSurfaceUpdated() {
+    fun onPause() {
+        if (isPlaying) pause() else abandonAudioFocus()
+    }
+
+    fun onStop() {
         if (released || failed) return
-        if (!hasRenderedFrame) {
-            hasRenderedFrame = true
-            watchdog?.cancel()
-            watchdog = null
-        }
-        if (nudging) {
-            nudging = false
-            val mp = player
-            runCatching {
-                if (mp?.isPlaying == true) mp.pause()
-            }
-            if (initialTimestampMs != null) {
-                seekTo(positionMs, PlayerSeekMode.EXACT)
-            } else {
-                runCatching { mp?.currentPosition?.toLong() }.getOrNull()?.let { cur ->
-                    positionMs = clampPosition(cur)
-                }
-            }
-        }
-        if (seeks.isIdle() && !isPlaying) {
-            renderedSinceSeekIdle = true
-        }
+        stopped = true
+        pauseIfPlaying()
+        cancelBlackIntroProbe()
+        prepareWatchdog?.cancel()
+        prepareWatchdog = null
+        staleFlush?.cancel()
+        staleFlush = null
+        abandonAudioFocus()
+        releasePlayerInstance()
     }
 
     fun scrubTo(ms: Long) {
         if (isPlaying) pause()
+        cancelBlackIntroProbe()
         seekTo(ms, PlayerSeekMode.SYNC)
     }
 
     fun endScrub() {
+        cancelBlackIntroProbe()
         seekTo(positionMs, PlayerSeekMode.EXACT)
     }
 
     fun step(deltaMs: Long) {
         if (isPlaying) pause()
+        cancelBlackIntroProbe()
         seekTo(positionMs + deltaMs, PlayerSeekMode.EXACT)
+    }
+
+    fun toggleMute() {
+        val nextMuted = !isMuted
+        isMuted = nextMuted
+        val exo = player
+        if (nextMuted) {
+            exo?.volume = 0f
+            abandonAudioFocus()
+        } else {
+            if (isPlaying) {
+                requestAudioFocus()
+            }
+            exo?.volume = 1f
+        }
     }
 
     fun togglePlay() {
@@ -283,141 +195,314 @@ internal class VideoFramePlayerController(
             pause()
             return
         }
-        val mp = player ?: return
+        val exo = player ?: return
         if (!isPrepared || failed) return
+        cancelBlackIntroProbe()
         seeks.reset()
         staleFlush?.cancel()
         staleFlush = null
         updateRefining()
         if (durationMs > 0L && positionMs >= durationMs - 200L) {
-            runCatching { mp.seekTo(0L, MediaPlayer.SEEK_CLOSEST_SYNC) }
+            exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            exo.seekTo(0L)
+            positionMs = 0L
         }
-        runCatching { mp.start() }
+        if (!isMuted) {
+            requestAudioFocus()
+            exo.volume = 1f
+        } else {
+            exo.volume = 0f
+        }
+        exo.playWhenReady = true
         isPlaying = true
         frameTrustedAfterPause = false
+        renderedForLastExact = false
         startPoller()
     }
 
     fun pause() {
         poller?.cancel()
         poller = null
-        val mp = player
-        runCatching {
-            if (mp?.isPlaying == true) mp.pause()
+        val wasPlayingPrepared = isPlaying && isPrepared
+        val exo = player
+        if (exo != null) {
+            exo.playWhenReady = false
+            if (wasPlayingPrepared) {
+                val cur = exo.currentPosition
+                if (cur >= 0L) positionMs = clampPosition(cur)
+            }
         }
+        abandonAudioFocus()
         isPlaying = false
-        runCatching { mp?.currentPosition?.toLong() }.getOrNull()?.let { cur ->
-            positionMs = clampPosition(cur)
+        if (wasPlayingPrepared) {
+            frameTrustedAfterPause = hasRenderedFrame && seeks.isIdle()
         }
-        frameTrustedAfterPause = true
     }
 
     fun pauseIfPlaying() {
         if (isPlaying) pause()
     }
 
-    fun captureTrustedFrame(): Bitmap? {
+    suspend fun captureTrustedFrame(maxWidth: Int = 360, maxHeight: Int = 360): Bitmap? {
         val trusted = !failed && hasRenderedFrame && !isPlaying && (
             frameTrustedAfterPause || (
                 seeks.isIdle() &&
-                    seeks.lastCompleted == PlayerSeekCommand(positionMs, PlayerSeekMode.EXACT) &&
-                    renderedSinceSeekIdle
+                    renderedForLastExact &&
+                    seeks.lastCompleted?.mode == PlayerSeekMode.EXACT &&
+                    seeks.lastCompleted?.targetMs == positionMs
                 )
             )
         if (!trusted) return null
-        val tv = textureView ?: return null
-        val raw = tv.bitmap ?: return null
-        val vw = videoWidth
-        val vh = videoHeight
-        if (vw <= 0 || vh <= 0 || raw.width <= 0 || raw.height <= 0) return raw
-        val videoAspect = vw.toFloat() / vh.toFloat()
-        val viewAspect = raw.width.toFloat() / raw.height.toFloat()
-        val cropW: Int
-        val cropH: Int
-        if (videoAspect > viewAspect) {
-            cropW = raw.width
-            cropH = (raw.width / videoAspect).toInt().coerceIn(1, raw.height)
-        } else {
-            cropH = raw.height
-            cropW = (raw.height * videoAspect).toInt().coerceIn(1, raw.width)
-        }
-        val x = ((raw.width - cropW) / 2).coerceAtLeast(0)
-        val y = ((raw.height - cropH) / 2).coerceAtLeast(0)
-        return if (x > 0 || y > 0) {
-            runCatching {
-                val cropped = Bitmap.createBitmap(raw, x, y, cropW, cropH)
-                if (cropped !== raw) raw.recycle()
-                cropped
-            }.getOrDefault(raw)
-        } else {
-            raw
-        }
-    }
-
-    fun applyAspectFit() {
-        val tv = textureView ?: return
-        val viewW = tv.width.toFloat()
-        val viewH = tv.height.toFloat()
-        val vw = videoWidth
-        val vh = videoHeight
-        if (viewW <= 0f || viewH <= 0f || vw <= 0 || vh <= 0) return
-        val videoAspect = vw.toFloat() / vh.toFloat()
-        val viewAspect = viewW / viewH
-        val scaleX: Float
-        val scaleY: Float
-        if (videoAspect > viewAspect) {
-            scaleX = 1f
-            scaleY = viewAspect / videoAspect
-        } else {
-            scaleX = videoAspect / viewAspect
-            scaleY = 1f
-        }
-        val matrix = Matrix()
-        matrix.setScale(scaleX, scaleY, viewW / 2f, viewH / 2f)
-        tv.setTransform(matrix)
-    }
-
-    fun onSurfaceDestroyed() {
-        runCatching { player?.setSurface(null) }
-        runCatching { surface?.release() }
-        surface = null
+        val sv = surfaceView ?: return null
+        if (!sv.holder.surface.isValid || sv.width <= 0 || sv.height <= 0) return null
+        val (dstW, dstH) = fitDisplaySize(displayAspectRatio, maxWidth, maxHeight)
+        return pixelCopySurface(sv, dstW, dstH, timeoutMs = 500L)
     }
 
     fun release() {
         released = true
-        watchdog?.cancel()
-        watchdog = null
+        cancelBlackIntroProbe()
+        prepareWatchdog?.cancel()
+        prepareWatchdog = null
         poller?.cancel()
         poller = null
         staleFlush?.cancel()
         staleFlush = null
-        releasePlayer()
+        abandonAudioFocus()
+        releasePlayerInstance()
+        surfaceView = null
+    }
+
+    private fun initPlayer() {
+        val file = File(filePath)
+        if (!file.isFile) {
+            fail()
+            return
+        }
+        val mediaSourceFactory = ProgressiveMediaSource.Factory(
+            FileDataSource.Factory(),
+            DefaultExtractorsFactory()
+        )
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1_000, 3_000, 250, 500)
+            .build()
+        val exo = runCatching {
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(mediaSourceFactory)
+                .setLoadControl(loadControl)
+                .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+                .build()
+        }.getOrNull() ?: run {
+            fail()
+            return
+        }
+
+        player = exo
+        isPrepared = false
+        initialSeekIssued = false
+        initialStagePendingRefine = false
+        exo.volume = if (isMuted) 0f else 1f
+        exo.playWhenReady = false
+        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+
+        exo.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val sar = if (videoSize.pixelWidthHeightRatio > 0f && videoSize.pixelWidthHeightRatio.isFinite()) {
+                        videoSize.pixelWidthHeightRatio
+                    } else 1f
+                    displayAspectRatio = ((videoSize.width * sar) / videoSize.height.toFloat()).coerceIn(0.2f, 5f)
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                prepareWatchdog?.cancel()
+                prepareWatchdog = null
+                hasRenderedFrame = true
+                if (seeks.isIdle() && seeks.lastCompleted?.mode == PlayerSeekMode.EXACT) {
+                    renderedForLastExact = true
+                }
+                if (initialStagePendingRefine && isPrepared && seeks.isIdle()) {
+                    initialStagePendingRefine = false
+                    if (!checkedBlackIntro && initialTimestampMs == null) {
+                        awaitingBlackCheck = true
+                        probeBlackIntroOrRefine()
+                    } else {
+                        seekTo(positionMs, PlayerSeekMode.EXACT)
+                    }
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        val rawDur = exo.duration
+                        val dur = if (rawDur != C.TIME_UNSET && rawDur > 0L) rawDur else 0L
+                        durationMs = dur
+                        if (!isPrepared) {
+                            val hasSelectedVideo = exo.currentTracks.groups.any {
+                                it.type == C.TRACK_TYPE_VIDEO && it.isSelected
+                            }
+                            if (!hasSelectedVideo) {
+                                fail()
+                                return
+                            }
+                            isPrepared = true
+                            // Unindexed/unseekable MKV with unknown duration: hand off to warm fallback session
+                            // which scans frames far more accurately than blind byte-offset seeks.
+                            if (dur == 0L && !exo.isCurrentMediaItemSeekable) {
+                                fail()
+                                return
+                            }
+                            if (!initialSeekIssued) {
+                                initialSeekIssued = true
+                                val target = if (initialTimestampMs != null || checkedBlackIntro) {
+                                    clampPosition(positionMs)
+                                } else {
+                                    blackIntroCandidates = buildInitialCandidates(dur)
+                                    blackIntroIndex = 0
+                                    blackIntroCandidates.first()
+                                }
+                                initialStagePendingRefine = true
+                                seekTo(target, PlayerSeekMode.SYNC)
+                            }
+                            return
+                        }
+                        if (seeks.inFlight && barrierReachedGeneration >= inFlightGeneration) {
+                            onSeekSettled(exo, inFlightGeneration)
+                        }
+                    }
+
+                    Player.STATE_ENDED -> {
+                        isPlaying = false
+                        poller?.cancel()
+                        poller = null
+                        abandonAudioFocus()
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                fail()
+            }
+        })
+
+        surfaceView?.let { exo.setVideoSurfaceView(it) }
+        exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        exo.prepare()
+
+        prepareWatchdog?.cancel()
+        prepareWatchdog = scope.launch {
+            delay(PREPARE_TIMEOUT_MS)
+            if (!released && !failed && !stopped && (!isPrepared || !hasRenderedFrame)) {
+                fail()
+            }
+        }
+    }
+
+    private fun buildInitialCandidates(dur: Long): List<Long> {
+        val base = defaultRepresentativeTimestampsMs(dur)
+        val first = if (dur >= 2_000L) 1_000L else dur / 4L
+        return (listOf(first) + base).distinct()
+    }
+
+    private fun probeBlackIntroOrRefine() {
+        val sv = surfaceView
+        if (released || failed || stopped || sv == null) {
+            seekTo(positionMs, PlayerSeekMode.EXACT)
+            return
+        }
+        blackCheckJob?.cancel()
+        blackCheckJob = scope.launch {
+            // Brief wait so SurfaceView compositor commits the freshly decoded sync frame.
+            delay(50L)
+            val probe = pixelCopySurface(sv, 64, 36, timeoutMs = 250L)
+            val isBlack = probe != null && isNearBlackBitmap(probe)
+            probe?.recycle()
+            if (released || failed || stopped) return@launch
+            if (isBlack && blackIntroIndex + 1 < blackIntroCandidates.size) {
+                blackIntroIndex++
+                awaitingBlackCheck = true
+                seekTo(blackIntroCandidates[blackIntroIndex], PlayerSeekMode.SYNC)
+            } else {
+                checkedBlackIntro = true
+                seekTo(positionMs, PlayerSeekMode.EXACT)
+            }
+        }
+    }
+
+    private fun cancelBlackIntroProbe() {
+        awaitingBlackCheck = false
+        blackCheckJob?.cancel()
+        blackCheckJob = null
     }
 
     private fun seekTo(ms: Long, mode: PlayerSeekMode) {
         val clamped = clampPosition(ms)
         positionMs = clamped
         frameTrustedAfterPause = false
-        val mp = player ?: return
+        renderedForLastExact = false
+        val exo = player ?: return
         if (!isPrepared || failed) return
         val cmd = seeks.request(clamped, mode, SystemClock.elapsedRealtime())
         if (cmd != null) {
-            execute(mp, cmd)
+            execute(exo, cmd)
         } else if (mode == PlayerSeekMode.EXACT) {
             scheduleStaleFlush()
         }
         updateRefining()
     }
 
-    private fun execute(mp: MediaPlayer, cmd: PlayerSeekCommand) {
-        renderedSinceSeekIdle = false
-        val platformMode = when (cmd.mode) {
-            PlayerSeekMode.SYNC -> MediaPlayer.SEEK_CLOSEST_SYNC
-            PlayerSeekMode.EXACT -> MediaPlayer.SEEK_CLOSEST
+    private fun execute(exo: ExoPlayer, cmd: PlayerSeekCommand) {
+        val gen = cmd.generation
+        inFlightGeneration = gen
+        exo.setSeekParameters(
+            when (cmd.mode) {
+                PlayerSeekMode.SYNC -> SeekParameters.CLOSEST_SYNC
+                PlayerSeekMode.EXACT -> SeekParameters.EXACT
+            }
+        )
+        exo.seekTo(cmd.targetMs)
+        // FIFO barrier message processed by ExoPlayer's playback thread after seekTo completes,
+        // distinguishing stale STATE_READY callbacks and settling same-position seeks that stay READY.
+        exo.createMessage { _, _ ->
+            if (released || failed || stopped || player !== exo) return@createMessage
+            if (gen > barrierReachedGeneration) {
+                barrierReachedGeneration = gen
+            }
+            if (seeks.inFlight && gen == inFlightGeneration && exo.playbackState == Player.STATE_READY) {
+                onSeekSettled(exo, gen)
+            }
+        }.setLooper(Looper.getMainLooper()).send()
+    }
+
+    private fun onSeekSettled(exo: ExoPlayer, generation: Long) {
+        val finishedMode = seeks.inFlightMode() ?: return
+        val next = seeks.onSeekComplete(SystemClock.elapsedRealtime(), generation)
+        if (next != null) {
+            execute(exo, next)
+        } else {
+            staleFlush?.cancel()
+            staleFlush = null
+            if (finishedMode == PlayerSeekMode.EXACT) {
+                renderedForLastExact = hasRenderedFrame
+                frameTrustedAfterPause = hasRenderedFrame
+            } else if (initialStagePendingRefine && hasRenderedFrame) {
+                initialStagePendingRefine = false
+                if (!checkedBlackIntro && initialTimestampMs == null) {
+                    awaitingBlackCheck = true
+                    probeBlackIntroOrRefine()
+                } else {
+                    seekTo(positionMs, PlayerSeekMode.EXACT)
+                }
+            } else if (awaitingBlackCheck) {
+                awaitingBlackCheck = false
+                probeBlackIntroOrRefine()
+            }
         }
-        if (runCatching { mp.seekTo(cmd.targetMs, platformMode) }.isFailure) {
-            seeks.reset()
-        }
+        updateRefining()
     }
 
     private fun scheduleStaleFlush() {
@@ -425,86 +510,80 @@ internal class VideoFramePlayerController(
         if (!seeks.hasPending()) return
         staleFlush = scope.launch {
             delay(STALE_FLUSH_DELAY_MS)
-            val mp = player ?: return@launch
-            if (!isPrepared || failed) return@launch
+            val exo = player ?: return@launch
+            if (!isPrepared || failed || stopped) return@launch
             seeks.flushIfStale(SystemClock.elapsedRealtime())?.let { cmd ->
-                execute(mp, cmd)
+                execute(exo, cmd)
             }
             updateRefining()
-        }
-    }
-
-    private fun nudge() {
-        if (released || failed || hasRenderedFrame) return
-        if (nudged) {
-            fail()
-            return
-        }
-        nudged = true
-        nudging = true
-        seeks.reset()
-        staleFlush?.cancel()
-        staleFlush = null
-        updateRefining()
-        val started = runCatching {
-            player?.start()
-            true
-        }.getOrDefault(false)
-        if (!started) {
-            fail()
-            return
-        }
-        armWatchdog(NUDGE_TIMEOUT_MS) {
-            if (!hasRenderedFrame) fail()
         }
     }
 
     private fun startPoller() {
         poller?.cancel()
         poller = scope.launch {
-            while (isPlaying && isPrepared && !failed && !released) {
-                val mp = player ?: break
-                val cur = runCatching { mp.currentPosition.toLong() }.getOrNull() ?: break
-                positionMs = clampPosition(cur)
+            while (isPlaying && isPrepared && !failed && !released && !stopped) {
+                val exo = player ?: break
+                val cur = exo.currentPosition
+                if (cur >= 0L) positionMs = clampPosition(cur)
                 if (durationMs > 0L && cur >= durationMs - 80L) {
                     pause()
                     break
                 }
-                delay(80L)
+                delay(65L)
             }
         }
     }
 
-    private fun armWatchdog(timeoutMs: Long, onTimeout: () -> Unit) {
-        watchdog?.cancel()
-        watchdog = scope.launch {
-            delay(timeoutMs)
-            if (!released && !failed) onTimeout()
-        }
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                PlatformAudioAttributes.Builder()
+                    .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
+                    .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .build()
+            .also { audioFocusRequest = it }
+        am.requestAudioFocus(req)
+    }
+
+    private fun abandonAudioFocus() {
+        val req = audioFocusRequest ?: return
+        audioManager?.abandonAudioFocusRequest(req)
     }
 
     private fun fail() {
         if (failed) return
-        watchdog?.cancel()
-        watchdog = null
+        cancelBlackIntroProbe()
+        prepareWatchdog?.cancel()
+        prepareWatchdog = null
         poller?.cancel()
         poller = null
         staleFlush?.cancel()
         staleFlush = null
-        releasePlayer()
+        abandonAudioFocus()
+        releasePlayerInstance()
         isPlaying = false
         failed = true
     }
 
-    private fun releasePlayer() {
-        player?.let { mp ->
-            runCatching { if (mp.isPlaying) mp.stop() }
-            runCatching { mp.setSurface(null) }
-            runCatching { mp.release() }
+    private fun releasePlayerInstance() {
+        player?.let { exo ->
+            runCatching { exo.clearVideoSurface() }
+            runCatching { exo.release() }
         }
         player = null
-        runCatching { surface?.release() }
-        surface = null
+        isPrepared = false
+        hasRenderedFrame = false
+        renderedForLastExact = false
+        frameTrustedAfterPause = false
+        initialSeekIssued = false
+        initialStagePendingRefine = false
+        barrierReachedGeneration = 0L
+        inFlightGeneration = 0L
         seeks.reset()
         isRefining = false
     }
@@ -516,10 +595,58 @@ internal class VideoFramePlayerController(
     private fun clampPosition(ms: Long): Long =
         if (durationMs > 0L) ms.coerceIn(0L, durationMs) else ms.coerceAtLeast(0L)
 
+    private suspend fun pixelCopySurface(
+        sv: SurfaceView,
+        width: Int,
+        height: Int,
+        timeoutMs: Long
+    ): Bitmap? {
+        if (!sv.holder.surface.isValid) return null
+        val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val result = CompletableDeferred<Int>()
+        val abandoned = AtomicBoolean(false)
+        val started = runCatching {
+            PixelCopy.request(
+                sv,
+                bmp,
+                { code ->
+                    if (abandoned.get()) {
+                        bmp.recycle()
+                    } else {
+                        result.complete(code)
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            bmp.recycle()
+            return null
+        }
+        val code = try {
+            withTimeoutOrNull(timeoutMs) { result.await() }
+        } catch (e: CancellationException) {
+            abandoned.set(true)
+            if (result.isCompleted) bmp.recycle()
+            throw e
+        }
+        return when (code) {
+            null -> {
+                abandoned.set(true)
+                if (result.isCompleted) bmp.recycle()
+                null
+            }
+            PixelCopy.SUCCESS -> bmp
+            else -> {
+                bmp.recycle()
+                null
+            }
+        }
+    }
+
     private companion object {
         const val PREPARE_TIMEOUT_MS = 8_000L
-        const val FIRST_FRAME_TIMEOUT_MS = 3_000L
-        const val NUDGE_TIMEOUT_MS = 3_000L
         const val STALE_FLUSH_DELAY_MS = 1_550L
     }
 }
