@@ -77,8 +77,8 @@ jobs:
         with:
           gradle-version: "8.14.8"
 
-      - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon
+      - name: Verify invariants and run unit tests
+        run: gradle verifyRepoInvariants testDebugUnitTest --no-daemon
 
       - name: Build Beta APK
         id: build
