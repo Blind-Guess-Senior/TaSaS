@@ -20,8 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -157,8 +155,7 @@ fun BatchTagSheet(
                     val willAdd = tag.id in tagsToAdd
                     val willRemove = tag.id in tagsToRemove
                     val resolved = TagColorResolver.resolveTagColor(tag, groupsById, wallpaperTagColors, colorScheme)
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    ModalListItem(
                         headlineContent = { Text(tag.name) },
                         leadingContent = if (resolved != null) {
                             {

@@ -22,8 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -81,8 +79,7 @@ fun WorkspaceSheet(
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
                 items(workspaces, key = { it.id }) { ws ->
                     val isActive = ws.id == activeWorkspaceId
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    ModalListItem(
                         headlineContent = { Text(ws.name) },
                         supportingContent = { Text(stringResource(R.string.workspace_file_count, ws.fileCount)) },
                         leadingContent = {
@@ -180,8 +177,7 @@ fun AddToWorkspaceDialog(
             } else {
                 Column {
                     candidates.forEach { ws ->
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        ModalListItem(
                             headlineContent = { Text(ws.name) },
                             supportingContent = { Text(stringResource(R.string.workspace_file_count, ws.fileCount)) },
                             modifier = Modifier.clickable {

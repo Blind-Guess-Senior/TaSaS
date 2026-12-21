@@ -51,6 +51,7 @@ import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.data.repository.WorkspaceItem
+import io.github.blindguesssenior.tasas.ui.components.ModalListItem
 import io.github.blindguesssenior.tasas.util.MimeUtils
 import io.github.blindguesssenior.tasas.util.ThumbnailDiskCache
 import kotlinx.coroutines.Dispatchers
@@ -293,89 +294,37 @@ fun SettingsScreen(
     }
 
     if (showThemeDialog) {
-        AlertDialog(
-            onDismissRequest = { showThemeDialog = false },
-            title = { Text(stringResource(R.string.settings_theme)) },
-            text = {
-                Column {
-                    ThemeMode.entries.forEach { mode ->
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    stringResource(
-                                        when (mode) {
-                                            ThemeMode.SYSTEM -> R.string.theme_system
-                                            ThemeMode.LIGHT -> R.string.theme_light
-                                            ThemeMode.DARK -> R.string.theme_dark
-                                        }
-                                    )
-                                )
-                            },
-                            leadingContent = {
-                                RadioButton(
-                                    selected = preferences.themeMode == mode,
-                                    onClick = {
-                                        onSetThemeMode(mode)
-                                        showThemeDialog = false
-                                    }
-                                )
-                            },
-                            modifier = Modifier.clickable {
-                                onSetThemeMode(mode)
-                                showThemeDialog = false
-                            }
-                        )
+        SettingsChoiceDialog(
+            title = stringResource(R.string.settings_theme),
+            options = ThemeMode.entries.map { mode ->
+                mode to stringResource(
+                    when (mode) {
+                        ThemeMode.SYSTEM -> R.string.theme_system
+                        ThemeMode.LIGHT -> R.string.theme_light
+                        ThemeMode.DARK -> R.string.theme_dark
                     }
-                }
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) {
-                    Text(stringResource(R.string.action_close))
-                }
-            }
+            selected = preferences.themeMode,
+            onDismiss = { showThemeDialog = false },
+            onSelect = onSetThemeMode
         )
     }
 
     if (showTapActionDialog) {
-        AlertDialog(
-            onDismissRequest = { showTapActionDialog = false },
-            title = { Text(stringResource(R.string.settings_tap_action)) },
-            text = {
-                Column {
-                    FileTapAction.entries.forEach { action ->
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    stringResource(
-                                        when (action) {
-                                            FileTapAction.OPEN_FILE -> R.string.tap_action_open
-                                            FileTapAction.EDIT_TAGS -> R.string.tap_action_tag
-                                        }
-                                    )
-                                )
-                            },
-                            leadingContent = {
-                                RadioButton(
-                                    selected = preferences.fileTapAction == action,
-                                    onClick = {
-                                        onSetFileTapAction(action)
-                                        showTapActionDialog = false
-                                    }
-                                )
-                            },
-                            modifier = Modifier.clickable {
-                                onSetFileTapAction(action)
-                                showTapActionDialog = false
-                            }
-                        )
+        SettingsChoiceDialog(
+            title = stringResource(R.string.settings_tap_action),
+            options = FileTapAction.entries.map { action ->
+                action to stringResource(
+                    when (action) {
+                        FileTapAction.OPEN_FILE -> R.string.tap_action_open
+                        FileTapAction.EDIT_TAGS -> R.string.tap_action_tag
                     }
-                }
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showTapActionDialog = false }) {
-                    Text(stringResource(R.string.action_close))
-                }
-            }
+            selected = preferences.fileTapAction,
+            onDismiss = { showTapActionDialog = false },
+            onSelect = onSetFileTapAction
         )
     }
 
@@ -438,7 +387,7 @@ private fun <T> SettingsChoiceDialog(
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 options.forEach { (value, label) ->
-                    ListItem(
+                    ModalListItem(
                         headlineContent = { Text(label) },
                         leadingContent = { RadioButton(selected = value == selected, onClick = null) },
                         modifier = Modifier.selectable(

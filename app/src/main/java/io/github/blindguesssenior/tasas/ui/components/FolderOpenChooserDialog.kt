@@ -17,8 +17,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,8 +69,7 @@ internal fun FolderOpenChooserDialog(
                                 pm.getApplicationIcon(target.packageName).toBitmap().asImageBitmap()
                             }.getOrNull()
                         }
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        ModalListItem(
                             leadingContent = {
                                 if (iconBitmap != null) {
                                     Image(

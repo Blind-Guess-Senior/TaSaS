@@ -39,8 +39,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -698,9 +696,8 @@ private fun TagSheetRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ListItem(
+    ModalListItem(
         modifier = modifier,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(tag.name) },
         supportingContent = {
             Text(

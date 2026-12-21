@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,14 +114,14 @@ fun FolderChildFilePickerDialog(
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                     if (segments.isNotEmpty()) {
                         item {
-                            ListItem(
+                            ModalListItem(
                                 headlineContent = { Text(stringResource(R.string.picker_parent_dir)) },
                                 modifier = Modifier.clickable { segments = segments.dropLast(1) }
                             )
                         }
                     }
                     items(currentEntries.orEmpty(), key = { it.relativePath }) { entry ->
-                        ListItem(
+                        ModalListItem(
                             headlineContent = { Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (entry.isDirectory) null else {
                                 { Text(MimeUtils.formatFileSize(entry.sizeBytes)) }
