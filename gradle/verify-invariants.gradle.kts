@@ -5,7 +5,7 @@ import org.w3c.dom.Element
 
 tasks.register("verifyRepoInvariants") {
     group = "verification"
-    description = "Verifies TaSaS architectural, offline, i18n, modal UI, manifest query, schema, and file-size invariants."
+    description = "Verifies TaSaS architectural, offline, video stack, i18n, modal UI, manifest query, schema, file-size, and test hygiene invariants."
     dependsOn(":app:processDebugMainManifest")
 
     doLast {
@@ -350,6 +350,37 @@ tasks.register("verifyRepoInvariants") {
                     violations += "[room-schemas] Missing exported Room schema file: ${json.relativeTo(rootDir)} (SCHEMA_VERSION = $schemaVersion)."
                 }
             }
+        }
+
+        // 9. Unit test hygiene: single Robolectric sandbox, no @GraphicsMode, total LOC budget
+        val testJavaDir = file("app/src/test/java")
+        val testFiles = testJavaDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.toList()
+        val unifiedRoboConfigRegex = Regex("""@Config\(\s*sdk\s*=\s*\[34\]\s*,\s*application\s*=\s*Application::class\s*\)""")
+        val totalTestLocLimit = 1300
+        var totalTestLines = 0
+        for (tf in testFiles) {
+            val relPath = tf.relativeTo(rootDir).invariantSeparatorsPath
+            val rawText = tf.readText()
+            val rawLines = rawText.lines()
+            val allows = collectAllows(tf, rawLines)
+            val strippedLines = stripCommentsPreserveLines(rawText)
+            val logicalLines = if (rawLines.isNotEmpty() && rawLines.last().isEmpty()) rawLines.size - 1 else rawLines.size
+            totalTestLines += logicalLines
+
+            strippedLines.forEachIndexed { idx, line ->
+                val lineNo = idx + 1
+                if (line.contains("@GraphicsMode") && !isAllowed(allows, lineNo, "test-hygiene")) {
+                    violations += "[test-hygiene] $relPath:$lineNo: @GraphicsMode spawns a slow Native Skia Robolectric sandbox. Use ThumbnailDiskCache.encodeBitmap/decodeBitmap hooks or pure-Kotlin helpers in VideoFramePixelOps.kt instead."
+                }
+            }
+            val usesRobolectric = strippedLines.any { it.contains("RobolectricTestRunner") }
+            val hasUnifiedConfig = strippedLines.any { unifiedRoboConfigRegex.containsMatchIn(it) }
+            if (usesRobolectric && !hasUnifiedConfig && !isAllowed(allows, 1, "test-hygiene")) {
+                violations += "[test-hygiene] $relPath: Robolectric tests must use @Config(sdk = [34], application = Application::class) so all tests share one lightweight sandbox without booting TaSaSApplication."
+            }
+        }
+        if (totalTestLines > totalTestLocLimit) {
+            violations += "[test-hygiene] Total unit test code is $totalTestLines lines (limit: $totalTestLocLimit). Extend existing behavioral invariant tests in CoreDomainTest, VideoFramePipelineTest, TaSaSRepositoryTest, DatabaseLifecycleTest, ViewModelStateTest, or SystemIntegrationTest instead of adding fragmented micro-tests."
         }
 
         if (violations.isNotEmpty()) {
