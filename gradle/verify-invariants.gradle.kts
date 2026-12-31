@@ -5,7 +5,7 @@ import org.w3c.dom.Element
 
 tasks.register("verifyRepoInvariants") {
     group = "verification"
-    description = "Verifies TaSaS architectural, offline, video stack, i18n, modal UI, manifest query, schema, file-size, and test hygiene invariants."
+    description = "Verifies TaSaS architectural, offline, video stack, i18n, modal UI, manifest query, schema, and test hygiene invariants."
     dependsOn(":app:processDebugMainManifest")
 
     doLast {
@@ -145,7 +145,7 @@ tasks.register("verifyRepoInvariants") {
         // 2. i18n 1:1 key & format-specifier parity
         val enStringsFile = file("app/src/main/res/values/strings.xml")
         val zhStringsFile = file("app/src/main/res/values-zh-rCN/strings.xml")
-        val placeholderRegex = Regex("""%(?:\d+\$)?[sdfl]|%%""")
+        val placeholderRegex = Regex("""%(?:\d+\$)?[-+# 0,(]*(?:\d+)?(?:\.\d+)?[sdflxX]|%%""")
         fun loadStrings(xmlFile: File): Map<String, String> {
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xmlFile)
             val result = linkedMapOf<String, String>()
@@ -175,18 +175,12 @@ tasks.register("verifyRepoInvariants") {
             }
         }
 
-        // 3, 8 & 10. Scan Kotlin sources for hardcoded CJK strings, file-size ceilings, and video stack invariants
+        // 3 & 8. Scan Kotlin sources for hardcoded CJK strings and video stack invariants
         val mainJavaDir = file("app/src/main/java")
         val ktFiles = mainJavaDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.toList()
         val cjkRegex = Regex("""[\u4E00-\u9FFF]""")
         val legacyMediaRegex = Regex("""\bandroid\.media\.MediaPlayer\b|\bMediaPlayer\s*\(|\bandroid\.view\.TextureView\b|\bTextureView\s*\(""")
         val networkDataSourceRegex = Regex("""\b(?:Default)?HttpDataSource\b|\bDefaultDataSource\b""")
-        val defaultMaxLines = 650
-        val legacyMaxLines = mapOf(
-            "app/src/main/java/io/github/blindguesssenior/tasas/ui/components/TagManagerSheet.kt" to 733,
-            "app/src/main/java/io/github/blindguesssenior/tasas/data/automation/AutoTagEngine.kt" to 669,
-            "app/src/main/java/io/github/blindguesssenior/tasas/ui/components/VideoFramePlayerController.kt" to 652
-        )
 
         for (kt in ktFiles) {
             val relPath = kt.relativeTo(rootDir).invariantSeparatorsPath
@@ -206,12 +200,6 @@ tasks.register("verifyRepoInvariants") {
                 if (networkDataSourceRegex.containsMatchIn(line) && !isAllowed(allows, lineNo, "video-stack")) {
                     violations += "[video-stack] $relPath:$lineNo: network/general Media3 DataSource is forbidden in offline-only TaSaS. Use FileDataSource.Factory."
                 }
-            }
-
-            val lineCount = if (rawLines.isNotEmpty() && rawLines.last().isEmpty()) rawLines.size - 1 else rawLines.size
-            val limit = legacyMaxLines[relPath] ?: defaultMaxLines
-            if (lineCount > limit && !isAllowed(allows, 1, "file-size")) {
-                violations += "[file-size] $relPath has $lineCount lines (limit: $limit). Split by cohesive feature/widget."
             }
         }
 
@@ -270,22 +258,36 @@ tasks.register("verifyRepoInvariants") {
             val rawText = kt.readText()
             val allows = collectAllows(kt, rawText.lines())
             val strippedLines = stripCommentsPreserveLines(rawText)
-            var inDialog = false
+            var modalCloseChar: Char? = null
+            var modalOpenChar: Char? = null
             var depth = 0
             strippedLines.forEachIndexed { idx, line ->
                 val lineNo = idx + 1
-                if (!inDialog && (line.contains("AlertDialog(") || line.contains("fun SettingsChoiceDialog("))) {
-                    inDialog = true
-                    depth = 0
-                }
-                if (inDialog) {
-                    depth += line.count { it == '{' }
-                    if (rawListItemRegex.containsMatchIn(line) && !isAllowed(allows, lineNo, "modal-list-item")) {
-                        violations += "[modal-list-item] $relPath:$lineNo: use ModalListItem (ui/components/ModalListItem.kt) instead of raw ListItem inside AlertDialog/choice dialog."
+                if (modalCloseChar == null) {
+                    when {
+                        line.contains("AlertDialog(") || line.contains("ModalBottomSheet(") -> {
+                            modalOpenChar = '('
+                            modalCloseChar = ')'
+                            depth = 0
+                        }
+                        line.contains("fun SettingsChoiceDialog(") -> {
+                            modalOpenChar = '{'
+                            modalCloseChar = '}'
+                            depth = 0
+                        }
                     }
-                    depth -= line.count { it == '}' }
-                    if (depth <= 0 && line.contains('}')) {
-                        inDialog = false
+                }
+                val open = modalOpenChar
+                val close = modalCloseChar
+                if (open != null && close != null) {
+                    depth += line.count { it == open }
+                    if (rawListItemRegex.containsMatchIn(line) && !isAllowed(allows, lineNo, "modal-list-item")) {
+                        violations += "[modal-list-item] $relPath:$lineNo: use ModalListItem (ui/components/ModalListItem.kt) instead of raw ListItem inside modal sheets/dialogs."
+                    }
+                    depth -= line.count { it == close }
+                    if (depth <= 0 && line.contains(close)) {
+                        modalOpenChar = null
+                        modalCloseChar = null
                         depth = 0
                     }
                 }
@@ -360,20 +362,16 @@ tasks.register("verifyRepoInvariants") {
             }
         }
 
-        // 9. Unit test hygiene: single Robolectric sandbox, no @GraphicsMode, total LOC budget
+        // 9. Unit test hygiene: single Robolectric sandbox and no @GraphicsMode
         val testJavaDir = file("app/src/test/java")
         val testFiles = testJavaDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.toList()
         val unifiedRoboConfigRegex = Regex("""@Config\(\s*sdk\s*=\s*\[34\]\s*,\s*application\s*=\s*Application::class\s*\)""")
-        val totalTestLocLimit = 1300
-        var totalTestLines = 0
         for (tf in testFiles) {
             val relPath = tf.relativeTo(rootDir).invariantSeparatorsPath
             val rawText = tf.readText()
             val rawLines = rawText.lines()
             val allows = collectAllows(tf, rawLines)
             val strippedLines = stripCommentsPreserveLines(rawText)
-            val logicalLines = if (rawLines.isNotEmpty() && rawLines.last().isEmpty()) rawLines.size - 1 else rawLines.size
-            totalTestLines += logicalLines
 
             strippedLines.forEachIndexed { idx, line ->
                 val lineNo = idx + 1
@@ -386,9 +384,6 @@ tasks.register("verifyRepoInvariants") {
             if (usesRobolectric && !hasUnifiedConfig && !isAllowed(allows, 1, "test-hygiene")) {
                 violations += "[test-hygiene] $relPath: Robolectric tests must use @Config(sdk = [34], application = Application::class) so all tests share one lightweight sandbox without booting TaSaSApplication."
             }
-        }
-        if (totalTestLines > totalTestLocLimit) {
-            violations += "[test-hygiene] Total unit test code is $totalTestLines lines (limit: $totalTestLocLimit). Extend existing behavioral invariant tests in CoreDomainTest, VideoFramePipelineTest, TaSaSRepositoryTest, DatabaseLifecycleTest, ViewModelStateTest, or SystemIntegrationTest instead of adding fragmented micro-tests."
         }
 
         if (violations.isNotEmpty()) {

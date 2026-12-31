@@ -83,8 +83,7 @@ Every rule is enforced at the highest level that works (`verifyRepoInvariants` r
 | No uncached `File.exists()` in Room `Flow` mappers | `FileExistenceTracker` + `verifyRepoInvariants` (`[no-raw-exists-in-flow]`) |
 | Offline Media3 `SurfaceView` preview (no `MediaPlayer`/`TextureView`) | `VideoFramePlayerController` + `verifyRepoInvariants` (`[video-stack]`) |
 | i18n 1:1 key/format parity & no hardcoded CJK in Kotlin | `verifyRepoInvariants` (`[i18n-parity]`, `[no-cjk-string]`) |
-| File-size ceilings (≤ 650 lines, ratcheted legacy list) | `verifyRepoInvariants` (`[file-size]`) |
-| Fast unified unit tests (single Robolectric `Application::class` sandbox, no `@GraphicsMode`, ≤ 1,300 LOC) | `verifyRepoInvariants` (`[test-hygiene]`) |
+| Fast unified unit tests (single Robolectric `Application::class` sandbox, no `@GraphicsMode`) | `verifyRepoInvariants` (`[test-hygiene]`) |
 | Pragmatic design (no Hilt/single-impl interfaces/UseCases; filter/sort on `Dispatchers.Default`; route Library actions via `LibraryContract`; use `rememberSaveable` for modal/picker IDs) | Judgment |
 
 ---
