@@ -26,6 +26,7 @@ class TaSaSRepository(
     suspend fun deleteWorkspace(id: Long): Result<Unit> = workspaces.deleteWorkspace(id)
 
     fun observeColorGroups(workspaceId: Long): Flow<List<ColorGroupItem>> = tags.observeColorGroups(workspaceId)
+    fun observeAllColorGroups(): Flow<List<ColorGroupItem>> = tags.observeAllColorGroups()
     suspend fun ensureDefaultColorGroupsForAllWorkspaces() = tags.ensureDefaultColorGroupsForAllWorkspaces()
     suspend fun ensureDefaultColorGroupsForWorkspace(workspaceId: Long) =
         tags.ensureDefaultColorGroupsForWorkspace(workspaceId)
@@ -40,6 +41,7 @@ class TaSaSRepository(
 
     fun observeWorkspaceTags(workspaceId: Long): Flow<List<TagItem>> = tags.observeWorkspaceTags(workspaceId)
     fun observeAllTags(): Flow<List<TagItem>> = tags.observeAllTags()
+    suspend fun incrementTagSelectionCounts(tagIds: Collection<Long>) = tags.incrementTagSelectionCounts(tagIds)
 
     suspend fun createOrAttachTagToWorkspace(
         workspaceId: Long,

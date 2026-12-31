@@ -96,6 +96,13 @@ class TaSaSRepositoryTest {
             mapOf(sharedId to listOf(workOnly), extraId to listOf(workOnly)),
             repo.observeWorkspaceFiles(wsA).first().associate { it.id to it.tags.map { t -> t.id } }
         )
+
+        repo.incrementTagSelectionCounts(listOf(todoA, todoA))
+        repo.incrementTagSelectionCounts(listOf(todoA, workOnly))
+        repo.incrementTagSelectionCounts(emptyList())
+        val countsA = repo.observeWorkspaceTags(wsA).first().associate { it.id to it.selectionCount }
+        assertEquals(mapOf(todoA to 2, workOnly to 1), countsA)
+        assertTrue(repo.observeAllColorGroups().first().any { it.id == customA })
     }
 
     @Test fun tagOrderAndMediaBindingsSurviveReorderAndClear() = runTest {

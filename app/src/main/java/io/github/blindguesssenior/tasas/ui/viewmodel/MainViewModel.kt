@@ -14,6 +14,7 @@ import io.github.blindguesssenior.tasas.data.repository.FileTapAction
 import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagItem
+import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagSorting
 import io.github.blindguesssenior.tasas.data.repository.ThemeMode
 import io.github.blindguesssenior.tasas.data.repository.ThumbnailCachePolicy
@@ -82,8 +83,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val workspaceInitialized = CompletableDeferred<Unit>()
 
     private val _filter = MutableStateFlow(LibraryFilterState())
+    private val _frozenSelectionCounts = MutableStateFlow<Map<Long, Int>?>(null)
     private val _selectedFileIds = MutableStateFlow<Set<Long>>(emptySet())
     private val _busyCount = MutableStateFlow(0)
+    private var filterRevision = 0L
 
     private val _snackbarChannel = Channel<String>(Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarChannel.receiveAsFlow()
@@ -132,17 +135,28 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .flatMapLatest { id -> if (id == null) flowOf(0) else repo.observeAutoTagRuleCount(id) }
         .stateIn(viewModelScope, whileSubscribed, 0)
 
+    private val filterAndFreezeFlow = combine(_filter, _frozenSelectionCounts) { filter, frozen ->
+        filter to frozen
+    }
+
     val libraryState: StateFlow<LibraryUiState> = combine(
-        baseDataFlow, _filter, _selectedFileIds, preferences, _busyCount
-    ) { base, filter, selectedIds, prefs, busyCount ->
+        baseDataFlow, filterAndFreezeFlow, _selectedFileIds, preferences, _busyCount
+    ) { base, (filter, frozenCounts), selectedIds, prefs, busyCount ->
         val data = base.workspaceData
         val filtered = applyFilterAndSort(data.files, filter, prefs.sortOrder)
         val visibleIds = filtered.mapTo(HashSet(filtered.size)) { it.id }
         val activeSelection = selectedIds.filterTo(HashSet()) { it in visibleIds }
+        val tagsForSort = if (frozenCounts != null && prefs.tagSortOrder == TagSortOrder.SELECTION_FREQ_DESC) {
+            data.tags.map { tag ->
+                frozenCounts[tag.id]?.let { count -> tag.copy(selectionCount = count) } ?: tag
+            }
+        } else {
+            data.tags
+        }
         LibraryUiState(
             workspaces = base.workspaces,
             activeWorkspace = base.activeWorkspace,
-            workspaceTags = TagSorting.sortTags(data.tags, prefs.tagSortOrder, data.colorGroups.associateBy { it.id }),
+            workspaceTags = TagSorting.sortTags(tagsForSort, prefs.tagSortOrder, data.colorGroups.associateBy { it.id }),
             colorGroups = data.colorGroups,
             files = filtered,
             totalWorkspaceFileCount = data.files.size,
@@ -195,19 +209,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             LibraryAction.ToggleFilterMode -> changeFilter {
                 copy(filterMode = if (filterMode == FilterMode.AND) FilterMode.OR else FilterMode.AND)
             }
-            LibraryAction.ToggleUntaggedOnly -> changeFilter {
-                copy(
-                    untaggedOnly = !untaggedOnly,
-                    selectedTagIds = if (untaggedOnly) selectedTagIds else emptySet()
-                )
+            LibraryAction.ToggleUntaggedOnly -> {
+                _frozenSelectionCounts.value = null
+                changeFilter {
+                    copy(
+                        untaggedOnly = !untaggedOnly,
+                        selectedTagIds = if (untaggedOnly) selectedTagIds else emptySet()
+                    )
+                }
             }
-            LibraryAction.ClearFilters -> changeFilter { LibraryFilterState() }
+            LibraryAction.ClearFilters -> {
+                _frozenSelectionCounts.value = null
+                changeFilter { LibraryFilterState() }
+            }
+            is LibraryAction.ApplySearchTagSelection -> applySearchTagSelection(action.tagNames, action.filterMode)
             is LibraryAction.ToggleFileSelection -> toggleFileSelection(action.fileId)
             LibraryAction.SelectAllVisible -> selectAllVisibleFiles()
             LibraryAction.ClearSelection -> _selectedFileIds.value = emptySet()
             is LibraryAction.SetViewMode -> launchGuarded { prefsRepo.setViewMode(action.mode) }
             is LibraryAction.SetSortOrder -> launchGuarded { prefsRepo.setSortOrder(action.order) }
-            is LibraryAction.SetTagSortOrder -> launchGuarded { prefsRepo.setTagSortOrder(action.order) }
+            is LibraryAction.SetTagSortOrder -> {
+                _frozenSelectionCounts.value = null
+                launchGuarded { prefsRepo.setTagSortOrder(action.order) }
+            }
             is LibraryAction.SetTagGroupByColor -> launchGuarded { prefsRepo.setTagGroupByColor(action.enabled) }
             is LibraryAction.SetCollapsedTagGroupIds -> launchGuarded {
                 prefsRepo.setCollapsedTagGroupIds(action.groupIds)
@@ -274,6 +298,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun switchWorkspace(workspaceId: Long) {
         prefsRepo.setActiveWorkspaceId(workspaceId)
+        filterRevision++
+        _frozenSelectionCounts.value = null
         _filter.value = LibraryFilterState()
         _selectedFileIds.value = emptySet()
     }
@@ -286,12 +312,79 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun toggleFilterTag(tagId: Long) = changeFilter {
-        val nextTags = if (tagId in selectedTagIds) selectedTagIds - tagId else selectedTagIds + tagId
-        copy(selectedTagIds = nextTags, untaggedOnly = false)
+    fun currentSelectedTagFilter(): Pair<Set<String>, FilterMode> {
+        val state = libraryState.value
+        val selectedNames = state.workspaceTags
+            .filter { it.id in state.filter.selectedTagIds }
+            .mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
+        return selectedNames to state.filter.filterMode
+    }
+
+    private fun toggleFilterTag(tagId: Long) {
+        val isSelecting = tagId !in _filter.value.selectedTagIds
+        if (isSelecting) {
+            if (_frozenSelectionCounts.value == null) {
+                _frozenSelectionCounts.value = libraryState.value.workspaceTags.associate { it.id to it.selectionCount }
+            }
+            launchGuarded { repo.incrementTagSelectionCounts(listOf(tagId)) }
+        }
+        changeFilter {
+            val nextTags = if (tagId in selectedTagIds) selectedTagIds - tagId else selectedTagIds + tagId
+            copy(selectedTagIds = nextTags, untaggedOnly = false)
+        }
+        if (_filter.value.selectedTagIds.isEmpty()) {
+            _frozenSelectionCounts.value = null
+        }
+    }
+
+    private fun applySearchTagSelection(tagNames: Set<String>, filterMode: FilterMode) {
+        val normalizedNames = tagNames.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
+        val state = libraryState.value
+        val knownTags = state.workspaceTags
+        if (normalizedNames.isEmpty()) {
+            _frozenSelectionCounts.value = null
+            changeFilter { LibraryFilterState(selectedTagIds = emptySet(), filterMode = filterMode, untaggedOnly = false) }
+            return
+        }
+        val canResolveLocally = state.activeWorkspace != null &&
+            normalizedNames.all { name -> knownTags.any { it.name.equals(name, ignoreCase = true) } }
+        if (canResolveLocally) {
+            val resolvedIds = knownTags
+                .filter { it.name.lowercase(Locale.ROOT) in normalizedNames }
+                .mapTo(HashSet()) { it.id }
+            if (resolvedIds.isNotEmpty() && _frozenSelectionCounts.value == null) {
+                _frozenSelectionCounts.value = knownTags.associate { it.id to it.selectionCount }
+            }
+            changeFilter {
+                LibraryFilterState(selectedTagIds = resolvedIds, filterMode = filterMode, untaggedOnly = false)
+            }
+            return
+        }
+        val expectedRevision = ++filterRevision
+        launchGuarded {
+            withActiveWorkspace { id ->
+                val freshTags = repo.observeWorkspaceTags(id).first()
+                if (filterRevision != expectedRevision) return@withActiveWorkspace
+                val resolvedIds = freshTags
+                    .filter { it.name.lowercase(Locale.ROOT) in normalizedNames }
+                    .mapTo(HashSet()) { it.id }
+                _frozenSelectionCounts.value = if (resolvedIds.isNotEmpty()) {
+                    freshTags.associate { it.id to it.selectionCount }
+                } else {
+                    null
+                }
+                _filter.value = LibraryFilterState(
+                    selectedTagIds = resolvedIds,
+                    filterMode = filterMode,
+                    untaggedOnly = false
+                )
+                pruneSelectionAfterTagEdit(id)
+            }
+        }
     }
 
     private fun changeFilter(transform: LibraryFilterState.() -> LibraryFilterState) {
+        filterRevision++
         _filter.update(transform)
         pruneSelectionToVisible(libraryState.value.files)
     }

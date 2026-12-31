@@ -59,6 +59,8 @@
     <string name="action_scan_recover">Recover</string>
     <string name="filter_untagged">Untagged</string>
     <string name="filter_match_logic">Match</string>
+    <string name="selected_tags_count">Selected tags (%1$d)</string>
+    <string name="action_clear_selected_tags">Clear (%1$d)</string>
     <string name="library_empty_workspace">No files in this workspace yet.\nTap + to import files or folders.</string>
     <string name="library_empty_filtered">No matching files</string>
     <string name="action_clear_filters">Clear filters</string>
@@ -85,6 +87,7 @@
     <string name="tag_custom_color">Custom</string>
     <string name="tag_sort_name">Name</string>
     <string name="tag_sort_color">Color</string>
+    <string name="tag_sort_frequency">Selection frequency</string>
     <string name="tag_sort_created">Date created</string>
     <string name="tag_sort_updated">Date modified</string>
     <string name="tag_group_by_color">Group by color</string>
@@ -136,6 +139,7 @@
     <string name="search_hint_workspace">Search files or #tags</string>
     <string name="search_hint_all">Search all workspaces (#tags or files)</string>
     <string name="search_include_other_workspaces">Include other workspaces</string>
+    <string name="search_no_matching_tags">No matching tags</string>
     <string name="search_empty">No matching files</string>
 
     <!-- Settings -->

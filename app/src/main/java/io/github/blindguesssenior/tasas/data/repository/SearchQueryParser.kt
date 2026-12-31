@@ -2,16 +2,16 @@ package io.github.blindguesssenior.tasas.data.repository
 
 data class ParsedSearchQuery(
     val tagOnlyTerms: List<String>,
-    val generalTerms: List<String>,
+    val fileTerms: List<String>,
     val activeHashPrefix: String?
 )
 
 /**
- * Parses a search query supporting `#tag` syntax:
- * - `#todo` -> matches tags only (filenames are ignored for this token)
- * - `report` -> matches either filename or tag name
- * - `#todo report` -> compound search requiring both
- * - trailing `#` or `#to` -> exposes [activeHashPrefix] for tag autocomplete
+ * Parses a search query separating filename search from `#tag` chip filtering:
+ * - `report` -> matches file display names only (tags are ignored)
+ * - `#todo` -> filters the visible tag chips only (does not filter files directly)
+ * - `#todo report` -> filters file names by `report` while filtering visible tag chips by `todo`
+ * - trailing `#` or `#to` -> exposes [activeHashPrefix] so picking a chip strips the trailing token
  */
 object SearchQueryParser {
     fun parse(raw: String): ParsedSearchQuery {
@@ -23,7 +23,7 @@ object SearchQueryParser {
             .filter { it.isNotEmpty() }
 
         val tagTerms = mutableListOf<String>()
-        val generalTerms = mutableListOf<String>()
+        val fileTerms = mutableListOf<String>()
 
         for (token in tokens) {
             if (token.startsWith("#")) {
@@ -32,28 +32,33 @@ object SearchQueryParser {
                     tagTerms.add(term)
                 }
             } else {
-                generalTerms.add(token)
+                fileTerms.add(token)
             }
         }
 
         return ParsedSearchQuery(
             tagOnlyTerms = tagTerms,
-            generalTerms = generalTerms,
+            fileTerms = fileTerms,
             activeHashPrefix = trailingHashPrefix
         )
     }
 
+    /**
+     * Matches file results against non-`#` filename terms only.
+     * `#` tokens intentionally affect only the tag chip bar, not file matching.
+     */
     fun matches(file: FileItem, parsed: ParsedSearchQuery): Boolean {
-        val tagNames = file.tags.map { it.name }
-
-        val matchesHashTags = parsed.tagOnlyTerms.all { term ->
-            tagNames.any { it.contains(term, ignoreCase = true) }
+        return parsed.fileTerms.all { term ->
+            file.displayName.contains(term, ignoreCase = true)
         }
-        if (!matchesHashTags) return false
+    }
 
-        return parsed.generalTerms.all { term ->
-            file.displayName.contains(term, ignoreCase = true) ||
-                tagNames.any { it.contains(term, ignoreCase = true) }
+    /**
+     * Matches tag chips in the search tag bar against `#` terms.
+     */
+    fun matchesTag(tagName: String, parsed: ParsedSearchQuery): Boolean {
+        return parsed.tagOnlyTerms.all { term ->
+            tagName.contains(term, ignoreCase = true)
         }
     }
 
@@ -61,10 +66,11 @@ object SearchQueryParser {
      * Strips the trailing `#...` token after the user picks an autocomplete tag chip.
      */
     fun stripTrailingHashToken(raw: String): String {
-        val idx = raw.lastIndexOf('#')
+        val trimmedEnd = raw.trimEnd()
+        val idx = trimmedEnd.lastIndexOf('#')
         if (idx < 0) return raw
-        val before = raw.substring(0, idx)
-        val after = raw.substring(idx)
+        val before = trimmedEnd.substring(0, idx)
+        val after = trimmedEnd.substring(idx)
         return if (!after.contains(' ')) before.trimEnd() else raw
     }
 

@@ -23,6 +23,10 @@ object TagSorting {
     ): List<TagItem> {
         return when (sortOrder) {
             TagSortOrder.NAME_ASC -> tags.sortedBy { it.name.lowercase(Locale.ROOT) }
+            TagSortOrder.SELECTION_FREQ_DESC -> tags.sortedWith(
+                compareByDescending<TagItem> { it.selectionCount }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+            )
             TagSortOrder.CREATED_DESC -> tags.sortedWith(
                 compareByDescending<TagItem> { it.createdAt }
                     .thenBy { it.name.lowercase(Locale.ROOT) }

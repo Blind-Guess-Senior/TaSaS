@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.screens
 
+import io.github.blindguesssenior.tasas.data.repository.FilterMode
 import io.github.blindguesssenior.tasas.data.repository.SortOrder
 import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.data.repository.ViewMode
@@ -15,6 +16,10 @@ sealed interface LibraryAction {
     data object ToggleFilterMode : LibraryAction
     data object ToggleUntaggedOnly : LibraryAction
     data object ClearFilters : LibraryAction
+    data class ApplySearchTagSelection(
+        val tagNames: Set<String>,
+        val filterMode: FilterMode
+    ) : LibraryAction
     data class ToggleFileSelection(val fileId: Long) : LibraryAction
     data object SelectAllVisible : LibraryAction
     data object ClearSelection : LibraryAction

@@ -14,18 +14,23 @@ import kotlinx.coroutines.flow.map
 internal class TagAndColorStore(private val coordinator: DatabaseCoordinator) {
     fun observeColorGroups(workspaceId: Long): Flow<List<ColorGroupItem>> =
         coordinator.observe { it.colorGroupDao().observeByWorkspace(workspaceId) }.map { list ->
-            list.map {
-                ColorGroupItem(
-                    id = it.id,
-                    workspaceId = it.workspaceId,
-                    name = it.name,
-                    colorArgb = it.colorArgb,
-                    dynamicSlot = it.dynamicSlot,
-                    isBuiltin = it.isBuiltin,
-                    sortOrder = it.sortOrder
-                )
-            }
+            list.map { it.toColorGroupItem() }
         }
+
+    fun observeAllColorGroups(): Flow<List<ColorGroupItem>> =
+        coordinator.observe { it.colorGroupDao().observeAll() }.map { list ->
+            list.map { it.toColorGroupItem() }
+        }
+
+    private fun ColorGroupEntity.toColorGroupItem() = ColorGroupItem(
+        id = id,
+        workspaceId = workspaceId,
+        name = name,
+        colorArgb = colorArgb,
+        dynamicSlot = dynamicSlot,
+        isBuiltin = isBuiltin,
+        sortOrder = sortOrder
+    )
 
     suspend fun ensureDefaultColorGroupsForAllWorkspaces() = coordinator.withSharedAccess { db ->
         db.withTransaction {
@@ -162,8 +167,17 @@ internal class TagAndColorStore(private val coordinator: DatabaseCoordinator) {
         colorGroupId = colorGroupId,
         createdAt = createdAt,
         updatedAt = updatedAt,
-        workspaceId = workspaceId
+        workspaceId = workspaceId,
+        selectionCount = selectionCount
     )
+
+    suspend fun incrementTagSelectionCounts(tagIds: Collection<Long>) {
+        val ids = tagIds.distinct()
+        if (ids.isEmpty()) return
+        coordinator.withSharedAccess { db ->
+            db.tagDao().incrementSelectionCounts(ids)
+        }
+    }
 
     /**
      * Creates a tag or reuses an existing tag with the same name strictly inside [workspaceId].

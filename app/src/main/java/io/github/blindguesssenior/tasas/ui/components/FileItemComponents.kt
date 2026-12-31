@@ -1,5 +1,6 @@
 package io.github.blindguesssenior.tasas.ui.components
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -99,6 +100,35 @@ internal fun FileMetadataText(file: FileItem, workspaceName: String? = null) {
     )
 }
 
+internal fun openFileOrFolder(
+    context: Context,
+    file: FileItem,
+    alwaysAsk: Boolean,
+    alwaysAskOpenDefault: Boolean,
+    onRelink: () -> Unit,
+    onChooseFolderApp: (FileActions.FolderOpenResult.ChooseApp, Boolean) -> Unit
+) {
+    when {
+        file.isMissing -> onRelink()
+        file.isDirectory -> {
+            when (val result = FileActions.openFolderExternally(context, file.filePath, alwaysAsk)) {
+                FileActions.FolderOpenResult.Opened -> Unit
+                FileActions.FolderOpenResult.NoAppFound -> {
+                    Toast.makeText(context, R.string.err_no_folder_app, Toast.LENGTH_SHORT).show()
+                }
+                is FileActions.FolderOpenResult.ChooseApp -> {
+                    onChooseFolderApp(result, !alwaysAskOpenDefault)
+                }
+            }
+        }
+        else -> {
+            if (!FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAsk)) {
+                Toast.makeText(context, R.string.err_no_file_app, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LibraryFileItem(
@@ -130,25 +160,16 @@ internal fun LibraryFileItem(
     val relink = { onRelink(LibraryNavTarget.RelinkPicker(file.id, file.isDirectory)) }
     var pendingFolderChoice by remember { mutableStateOf<Pair<FileActions.FolderOpenResult.ChooseApp, Boolean>?>(null) }
     fun openFile(alwaysAsk: Boolean) {
-        when {
-            file.isMissing -> relink()
-            file.isDirectory -> {
-                when (val result = FileActions.openFolderExternally(context, file.filePath, alwaysAsk)) {
-                    FileActions.FolderOpenResult.Opened -> Unit
-                    FileActions.FolderOpenResult.NoAppFound -> {
-                        Toast.makeText(context, R.string.err_no_folder_app, Toast.LENGTH_SHORT).show()
-                    }
-                    is FileActions.FolderOpenResult.ChooseApp -> {
-                        pendingFolderChoice = result to !alwaysAskOpen
-                    }
-                }
+        openFileOrFolder(
+            context = context,
+            file = file,
+            alwaysAsk = alwaysAsk,
+            alwaysAskOpenDefault = alwaysAskOpen,
+            onRelink = relink,
+            onChooseFolderApp = { choice, allowRemember ->
+                pendingFolderChoice = choice to allowRemember
             }
-            else -> {
-                if (!FileActions.openWithDefaultApp(context, file.filePath, file.mimeType, alwaysAsk)) {
-                    Toast.makeText(context, R.string.err_no_file_app, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
+        )
     }
 
     pendingFolderChoice?.let { (choice, allowRemember) ->
@@ -200,7 +221,7 @@ internal fun LibraryFileItem(
 }
 
 @Composable
-private fun FileListRow(
+internal fun FileListRow(
     file: FileItem,
     videoFrameTimestampMs: Long?,
     pdfPageIndex: Int?,
@@ -209,6 +230,7 @@ private fun FileListRow(
     wallpaperTagColors: Boolean,
     selected: Boolean,
     modifier: Modifier,
+    workspaceName: String? = null,
     actions: (@Composable () -> Unit)?
 ) {
     ListItem(
@@ -244,7 +266,7 @@ private fun FileListRow(
         headlineContent = { FileNameText(file) },
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FileMetadataText(file)
+                FileMetadataText(file, workspaceName = workspaceName)
                 if (file.tags.isNotEmpty()) {
                     TagPillsRow(
                         tags = file.tags,
@@ -331,7 +353,7 @@ private fun FileGridCard(
 
 
 @Composable
-private fun FileItemActions(
+internal fun FileItemActions(
     compact: Boolean,
     editOnTap: Boolean,
     isMissing: Boolean,

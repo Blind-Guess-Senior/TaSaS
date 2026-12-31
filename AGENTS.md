@@ -1,6 +1,6 @@
 # TaSaS — Agent & Contributor Guide
 
-TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 5`, manual DI via `AppContainer`).
+TaSaS is a purely local, offline-only Android app for organizing local files with tags and workspaces (`minSdk = 30`, `targetSdk = 35`, Kotlin 2.0, Jetpack Compose Material 3, Room SQLite `SCHEMA_VERSION = 6`, manual DI via `AppContainer`).
 
 Use this map to jump directly to the right files without scanning the whole repository. Keep this file updated whenever modules are added, split, or removed.
 
@@ -15,7 +15,7 @@ Use this map to jump directly to the right files without scanning the whole repo
    - `tags`, `color_groups`, `watched_folders`, and `auto_tag_rules` belong strictly to a single `workspace_id`.
    - Cross-workspace search deduplicates tag chips by normalized lowercase `tag.name` (`Locale.ROOT`), never by single-workspace `tag.id`.
 4. **Folder units**: Store folder entries by path and keep tag bindings relative to their owning folder. Opening a folder from the library or search delegates to an external app.
-5. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `5` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `DatabaseLifecycleTest.kt`.
+5. **Database schema stability**: `TaSaSDatabase.SCHEMA_VERSION` is `6` (exported JSONs in `app/schemas/`). Do not bump the schema version casually; if a migration is genuinely required, add a `Migration` and test it in `DatabaseLifecycleTest.kt`.
 
 ---
 
@@ -28,7 +28,7 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
 - `MainActivity.kt` — Single-Activity `NavHost`, storage permission gate, `ON_RESUME` foreground sync/refresh hook, and shared snackbar host.
 
 ### Persistence (`data/local/`)
-- `TaSaSDatabase.kt` — Room database (`v5`), migrations `1 -> 2 -> 3 -> 4 -> 5`, WAL mode.
+- `TaSaSDatabase.kt` — Room database (`v6`), migrations `1 -> 2 -> 3 -> 4 -> 5 -> 6`, WAL mode.
 - `DatabaseCoordinator.kt` — Restore-safe `observe { db -> Flow }`, shared/exclusive read-write lock (`withSharedAccess` / `withExclusiveAccess`), and `replaceDatabase()` hot-swap.
 - `dao/` — `WorkspaceDao.kt`, `ColorGroupDao.kt`, `TagDao.kt`, `FileDao.kt`, `AutomationDao.kt`.
 - `entity/` — `WorkspaceEntity.kt`, `ManagedFileEntity.kt`, `WorkspaceFileEntity.kt`, `WorkspaceExcludedPathEntity.kt`, `TagEntity.kt`, `WorkspaceFileTagEntity.kt`, `ColorGroupEntity.kt`, `WatchedFolderEntity.kt`, `AutoTagRuleEntity.kt`.
@@ -41,8 +41,8 @@ Base package: `app/src/main/java/io/github/blindguesssenior/tasas/`
   - `AutomationStore.kt` — Watched folder CRUD and incremental sync in file mode (optional recursion) or folder mode (direct child folders), plus auto-tag rule CRUD and retroactive apply.
 - `repository/TaSaSModels.kt` — Immutable UI/domain models (`FileItem`, `TagItem`, `WorkspaceItem`, `ColorGroupItem`, `UserPreferences`, `TagColorPalette`).
 - `repository/FileExistenceTracker.kt` — Thread-safe `File.exists()` cache decoupled from reactive Room emissions; refreshed on app resume, import, relink, recovery, and backup restore.
-- `repository/TagSorting.kt` — Pure-Kotlin tag sorting (`NAME_ASC`, `COLOR`, `CREATED_DESC`, `UPDATED_DESC`) and `colorBucketKey`. Zero Compose imports.
-- `repository/SearchQueryParser.kt` — Pure-Kotlin `#tag` + filename query parser.
+- `repository/TagSorting.kt` — Pure-Kotlin tag sorting (`NAME_ASC`, `COLOR`, `SELECTION_FREQ_DESC`, `CREATED_DESC`, `UPDATED_DESC`) and `colorBucketKey`. Zero Compose imports.
+- `repository/SearchQueryParser.kt` — Pure-Kotlin filename + `#tag`-bar query parser (normal terms filter files only; `#` terms filter visible tag chips only).
 - `automation/AutoTagEngine.kt` — Pure-Kotlin GUI rule & declarative DSL tokenizer/parser/evaluator (supports regex & `$1` capture groups).
 - `fingerprint/FileFingerprint.kt` — Size + 3×64 KiB SHA-256 partial-hash fingerprinting and directory move/rename recovery.
 - `backup/DatabaseBackupManager.kt` — Atomic `VACUUM INTO` export and pre-validated restore coordinated via `DatabaseCoordinator`.
@@ -76,7 +76,7 @@ Every rule is enforced at the highest level that works (`verifyRepoInvariants` r
 | Offline-only (no `INTERNET` / `ACCESS_NETWORK_STATE` / HTTP Media3 sources) | `verifyRepoInvariants` (`[offline-manifest]`, `[video-stack]`) |
 | Zero disk mutation on user files | Behavioral tests (`TaSaSRepositoryTest`) + Judgment |
 | Strict workspace ownership & deduplicated global search | Schema FKs + `TaSaSRepositoryTest` / `ViewModelStateTest` |
-| DB access & contiguous migrations (`SCHEMA_VERSION = 5`) | Scoped `DatabaseCoordinator.ExclusiveDatabaseAccess` + `TaSaSDatabase.ALL_MIGRATIONS` + `verifyRepoInvariants` (`[room-schemas]`) + `DatabaseLifecycleTest` |
+| DB access & contiguous migrations (`SCHEMA_VERSION = 6`) | Scoped `DatabaseCoordinator.ExclusiveDatabaseAccess` + `TaSaSDatabase.ALL_MIGRATIONS` + `verifyRepoInvariants` (`[room-schemas]`) + `DatabaseLifecycleTest` |
 | Preference defaults single source of truth | `UserPreferences()` in `UserPreferencesRepository` + `ViewModelStateTest` |
 | Transparent rows inside sheets and dialogs | `ModalListItem` + `verifyRepoInvariants` (`[modal-list-item]`) |
 | Folder-open manifest `<queries>` parity | `verifyRepoInvariants` (`[manifest-queries]`) + `SystemIntegrationTest` |

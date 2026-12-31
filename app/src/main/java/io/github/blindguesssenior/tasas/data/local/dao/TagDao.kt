@@ -21,6 +21,8 @@ data class TagWithCount(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "selection_count")
+    val selectionCount: Int,
     @ColumnInfo(name = "file_count")
     val fileCount: Int
 )
@@ -31,7 +33,7 @@ interface TagDao {
     @Query(
         """
         SELECT t.id, t.workspace_id, t.name, t.color_argb, t.color_group_id, t.created_at, t.updated_at,
-               COUNT(wft.file_id) AS file_count
+               t.selection_count, COUNT(wft.file_id) AS file_count
         FROM tags t
         LEFT JOIN workspace_file_tags wft
             ON wft.workspace_id = t.workspace_id AND wft.tag_id = t.id
@@ -45,7 +47,7 @@ interface TagDao {
     @Query(
         """
         SELECT t.id, t.workspace_id, t.name, t.color_argb, t.color_group_id, t.created_at, t.updated_at,
-               COUNT(wft.file_id) AS file_count
+               t.selection_count, COUNT(wft.file_id) AS file_count
         FROM tags t
         LEFT JOIN workspace_file_tags wft
             ON wft.workspace_id = t.workspace_id AND wft.tag_id = t.id
@@ -86,6 +88,9 @@ interface TagDao {
 
     @Query("UPDATE tags SET color_argb = :colorArgb WHERE color_group_id = :groupId")
     suspend fun updateColorArgbForGroup(groupId: Long, colorArgb: Int)
+
+    @Query("UPDATE tags SET selection_count = selection_count + 1 WHERE id IN (:tagIds)")
+    suspend fun incrementSelectionCounts(tagIds: List<Long>)
 
     @Query("DELETE FROM workspace_file_tags WHERE workspace_id = :workspaceId AND tag_id = :tagId")
     suspend fun deleteWorkspaceFileTagsForTag(workspaceId: Long, tagId: Long)

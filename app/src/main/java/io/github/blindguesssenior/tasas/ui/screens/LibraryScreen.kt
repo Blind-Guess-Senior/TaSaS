@@ -59,7 +59,7 @@ import io.github.blindguesssenior.tasas.ui.components.LibraryDrawer
 import io.github.blindguesssenior.tasas.ui.components.LibraryFileItem
 import io.github.blindguesssenior.tasas.ui.components.LibraryTagFilterBar
 import io.github.blindguesssenior.tasas.ui.components.LibraryTopBar
-import io.github.blindguesssenior.tasas.ui.components.MatchModeBar
+import io.github.blindguesssenior.tasas.ui.components.SelectedTagsFilterBar
 import io.github.blindguesssenior.tasas.ui.components.SingleFileTagSheet
 import io.github.blindguesssenior.tasas.ui.components.TagManagerSheet
 import io.github.blindguesssenior.tasas.ui.components.WorkspaceSheet
@@ -267,13 +267,13 @@ fun LibraryScreen(
                     wallpaperTagColors = wallpaperColors,
                     onAction = onAction
                 )
-                if (state.filter.selectedTagIds.size >= 2) {
-                    MatchModeBar(
+                if (state.filter.selectedTagIds.isNotEmpty()) {
+                    SelectedTagsFilterBar(
+                        selectedCount = state.filter.selectedTagIds.size,
                         mode = state.filter.filterMode,
                         onToggleMode = { onAction(LibraryAction.ToggleFilterMode) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                        showLabel = true,
-                        onClear = { onAction(LibraryAction.ClearFilters) }
+                        onClear = { onAction(LibraryAction.ClearFilters) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                     )
                 }
 

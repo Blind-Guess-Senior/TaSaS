@@ -11,6 +11,8 @@ import io.github.blindguesssenior.tasas.AppContainer
 import io.github.blindguesssenior.tasas.R
 import io.github.blindguesssenior.tasas.data.local.TaSaSDatabase
 import io.github.blindguesssenior.tasas.data.repository.FileTapAction
+import io.github.blindguesssenior.tasas.data.repository.FilterMode
+import io.github.blindguesssenior.tasas.data.repository.TagSortOrder
 import io.github.blindguesssenior.tasas.data.repository.UserPreferences
 import io.github.blindguesssenior.tasas.ui.screens.LibraryAction
 import kotlinx.coroutines.Dispatchers
@@ -141,15 +143,87 @@ class ViewModelStateTest {
         assertEquals(listOf(wsA to fileA), vm.searchHits.first { it.isNotEmpty() }.map { it.workspaceId to it.file.id })
         assertEquals(listOf(wsA), vm.uiState.first { it.workspaceTags.isNotEmpty() }.workspaceTags.map { it.workspaceId }.distinct())
 
+        // Normal query matches filenames only (not tag names); `#` query does not filter file hits.
+        vm.updateQuery("TODO")
+        assertTrue(vm.searchHits.first { it.isEmpty() }.isEmpty())
+        vm.updateQuery("#todo")
+        assertEquals(listOf(wsA to fileA), vm.searchHits.first { it.isNotEmpty() }.map { it.workspaceId to it.file.id })
+        vm.updateQuery("")
+
         vm.toggleColorKey("group:$groupA")
         assertEquals(listOf(wsA to fileA), vm.searchHits.first { it.isNotEmpty() }.map { it.workspaceId to it.file.id })
-        vm.updateQuery(""); vm.toggleAllWorkspaces()
+        vm.toggleAllWorkspaces()
         assertTrue(vm.searchState.value.searchAllWorkspaces && vm.searchState.value.selectedColorKeys.isEmpty())
         vm.searchHits.first { hits -> hits.map { it.file.id }.toSet() == setOf(fileA, fileB, untaggedB) }
         val chip = vm.uiState.first { it.allGlobalTags.isNotEmpty() }.allGlobalTags.single()
         assertTrue(chip.name == "TODO" && chip.fileCount == 2)
         vm.toggleTagName(chip.name)
         assertEquals(setOf(wsA to fileA, wsB to fileB), vm.searchHits.first { it.size == 2 }.map { it.workspaceId to it.file.id }.toSet())
+        assertTrue(vm.hasModifiedTagFilter)
+        vm.clearSelectedTags()
+        assertTrue(vm.searchState.value.selectedTagNames.isEmpty())
+
+        // Search results support editing tags inside each hit's owning workspace.
+        var createdInB: Long? = null
+        vm.createOrAttachTag(wsB, "Reviewed", null, null) { createdInB = it }
+        val reviewedTag = vm.uiState.first { it.allTagsByWorkspace[wsB].orEmpty().any { t -> t.name == "Reviewed" } }
+            .allTagsByWorkspace.getValue(wsB).single { it.name == "Reviewed" }
+        assertEquals(reviewedTag.id, createdInB)
+        vm.setFileTags(wsB, untaggedB, listOf(reviewedTag.id), emptyMap())
+        val updatedHit = vm.searchHits.first { hits ->
+            hits.any { it.workspaceId == wsB && it.file.id == untaggedB && it.file.tags.any { t -> t.id == reviewedTag.id } }
+        }.single { it.workspaceId == wsB && it.file.id == untaggedB }
+        assertEquals(listOf("Reviewed"), updatedHit.file.tags.map { it.name })
+    }
+
+    @Test fun searchSyncsSelectedTagsToLibraryAndSelectionFrequencySortsWithoutMidSelectionJump() = viewModelTest { store ->
+        val ws = repo.ensureDefaultWorkspace()
+        val otherWs = repo.createWorkspace("Other").getOrThrow()
+        val f1 = importFile(ws, "alpha.txt")
+        val f2 = importFile(ws, "beta.txt")
+        val tagA = createTag(ws, f1, "Alpha")
+        val tagB = createTag(ws, f2, "Beta")
+        createTag(otherWs, importFile(otherWs, "gamma.txt"), "OtherOnly")
+        container.preferencesRepository.setActiveWorkspaceId(ws)
+
+        val main = mainVm(store)
+        collectForTest(main.libraryState)
+        main.libraryState.first { it.workspaceTags.size == 2 }
+        main.onLibraryAction(LibraryAction.SetTagSortOrder(TagSortOrder.SELECTION_FREQ_DESC))
+        main.libraryState.first { it.preferences.tagSortOrder == TagSortOrder.SELECTION_FREQ_DESC }
+
+        // Selecting Beta increments its frequency in DB, but order stays frozen until filters clear.
+        main.onLibraryAction(LibraryAction.ToggleFilterTag(tagB))
+        val whileSelected = main.libraryState.first { it.filter.selectedTagIds == setOf(tagB) }
+        assertEquals(listOf("Alpha", "Beta"), whileSelected.workspaceTags.map { it.name })
+
+        // Clearing all selected tags releases the freeze so Beta moves ahead of Alpha.
+        main.onLibraryAction(LibraryAction.ClearFilters)
+        val afterClear = main.libraryState.first { it.filter.selectedTagIds.isEmpty() && it.workspaceTags.first().name == "Beta" }
+        assertEquals(listOf("Beta", "Alpha"), afterClear.workspaceTags.map { it.name })
+
+        // Selecting tags in Search and returning syncs active-workspace tags + filterMode to Library.
+        val (initialTags, initialMode) = main.currentSelectedTagFilter()
+        assertTrue(initialTags.isEmpty() && initialMode == FilterMode.AND)
+        val searchVm = ViewModelProvider(
+            store,
+            SearchViewModel.Factory(container, initialTags, initialMode)
+        )[SearchViewModel::class.java]
+        collectForTest(searchVm.uiState)
+        searchVm.uiState.first { it.workspaceTags.size == 2 }
+        searchVm.toggleTagName("Alpha")
+        searchVm.toggleTagName("OtherOnly")
+        searchVm.toggleFilterMode()
+        assertTrue(searchVm.hasModifiedTagFilter)
+
+        main.onLibraryAction(
+            LibraryAction.ApplySearchTagSelection(
+                tagNames = searchVm.searchState.value.selectedTagNames,
+                filterMode = searchVm.searchState.value.filterMode
+            )
+        )
+        val synced = main.libraryState.first { it.filter.selectedTagIds == setOf(tagA) && it.filter.filterMode == FilterMode.OR }
+        assertEquals(listOf(f1), synced.files.map { it.id })
     }
 
     private fun viewModelTest(block: suspend TestScope.(ViewModelStore) -> Unit) = runTest(timeout = 20.seconds) {

@@ -109,6 +109,10 @@ class DatabaseLifecycleTest {
             db.automationDao().setWatchedFolderMode(20L, "FOLDERS")
             assertEquals("chapter.pdf", db.fileDao().observeWorkspaceFileTags(1L).first().single().childPath)
             assertEquals("FOLDERS", db.automationDao().observeWatchedFolders(1L).first().single().watchMode)
+            val migratedTag = db.tagDao().observeWorkspaceTagsWithCount(1L).first().single()
+            assertEquals(0, migratedTag.selectionCount)
+            db.tagDao().incrementSelectionCounts(listOf(migratedTag.id))
+            assertEquals(1, db.tagDao().observeWorkspaceTagsWithCount(1L).first().single().selectionCount)
         }
     }
 

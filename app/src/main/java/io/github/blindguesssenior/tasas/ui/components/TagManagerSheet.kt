@@ -247,16 +247,7 @@ fun TagManagerSheet(
                             )
                         },
                         label = {
-                            Text(
-                                stringResource(
-                                    when (tagSortOrder) {
-                                        TagSortOrder.NAME_ASC -> R.string.tag_sort_name
-                                        TagSortOrder.COLOR -> R.string.tag_sort_color
-                                        TagSortOrder.CREATED_DESC -> R.string.tag_sort_created
-                                        TagSortOrder.UPDATED_DESC -> R.string.tag_sort_updated
-                                    }
-                                )
-                            )
+                            Text(stringResource(tagSortOrderLabelRes(tagSortOrder)))
                         }
                     )
                     DropdownMenu(
@@ -266,16 +257,7 @@ fun TagManagerSheet(
                         TagSortOrder.entries.forEach { order ->
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        stringResource(
-                                            when (order) {
-                                                TagSortOrder.NAME_ASC -> R.string.tag_sort_name
-                                                TagSortOrder.COLOR -> R.string.tag_sort_color
-                                                TagSortOrder.CREATED_DESC -> R.string.tag_sort_created
-                                                TagSortOrder.UPDATED_DESC -> R.string.tag_sort_updated
-                                            }
-                                        )
-                                    )
+                                    Text(stringResource(tagSortOrderLabelRes(order)))
                                 },
                                 trailingIcon = if (tagSortOrder == order) {
                                     { Icon(Icons.Default.Check, contentDescription = null) }
@@ -685,6 +667,14 @@ fun TagManagerSheet(
             }
         )
     }
+}
+
+private fun tagSortOrderLabelRes(order: TagSortOrder): Int = when (order) {
+    TagSortOrder.NAME_ASC -> R.string.tag_sort_name
+    TagSortOrder.COLOR -> R.string.tag_sort_color
+    TagSortOrder.SELECTION_FREQ_DESC -> R.string.tag_sort_frequency
+    TagSortOrder.CREATED_DESC -> R.string.tag_sort_created
+    TagSortOrder.UPDATED_DESC -> R.string.tag_sort_updated
 }
 
 @Composable

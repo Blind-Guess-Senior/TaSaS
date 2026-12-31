@@ -59,6 +59,8 @@
     <string name="action_scan_recover">扫描找回</string>
     <string name="filter_untagged">无标签</string>
     <string name="filter_match_logic">匹配逻辑</string>
+    <string name="selected_tags_count">已选 %1$d 个标签</string>
+    <string name="action_clear_selected_tags">清除 (%1$d)</string>
     <string name="library_empty_workspace">当前工作区还没有文件\n点击右下角 + 导入文件或文件夹</string>
     <string name="library_empty_filtered">没有符合当前筛选条件的文件</string>
     <string name="action_clear_filters">清除筛选</string>
@@ -85,6 +87,7 @@
     <string name="tag_custom_color">自选颜色</string>
     <string name="tag_sort_name">按名称</string>
     <string name="tag_sort_color">按颜色</string>
+    <string name="tag_sort_frequency">按选中频率</string>
     <string name="tag_sort_created">按创建时间</string>
     <string name="tag_sort_updated">按修改时间</string>
     <string name="tag_group_by_color">按颜色分组</string>
@@ -136,6 +139,7 @@
     <string name="search_hint_workspace">搜索文件或 #标签</string>
     <string name="search_hint_all">搜索全部工作区（#标签 或文件名）</string>
     <string name="search_include_other_workspaces">包含其他工作区</string>
+    <string name="search_no_matching_tags">未找到匹配的标签</string>
     <string name="search_empty">未找到匹配的文件</string>
 
     <!-- Settings -->

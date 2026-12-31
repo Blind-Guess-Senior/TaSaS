@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -102,6 +103,41 @@ internal fun MatchModeBar(
         }
         if (onClear != null) {
             TextButton(onClick = onClear) { Text(stringResource(R.string.action_clear)) }
+        }
+    }
+}
+
+@Composable
+internal fun SelectedTagsFilterBar(
+    selectedCount: Int,
+    mode: FilterMode,
+    onToggleMode: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (selectedCount <= 0) return
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selectedCount >= 2) {
+            MatchModeBar(mode = mode, onToggleMode = onToggleMode, showLabel = true)
+        } else {
+            Text(
+                text = stringResource(R.string.selected_tags_count, selectedCount),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = onClear) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.action_clear_selected_tags, selectedCount))
         }
     }
 }

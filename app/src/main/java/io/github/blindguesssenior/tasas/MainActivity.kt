@@ -224,7 +224,19 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                         }
 
                         composable(Routes.SEARCH) {
-                            val searchViewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory(container))
+                            val (initialTags, initialMode) = remember { viewModel.currentSelectedTagFilter() }
+                            val searchViewModel: SearchViewModel = viewModel(
+                                factory = SearchViewModel.Factory(
+                                    container = container,
+                                    initialSelectedTagNames = initialTags,
+                                    initialFilterMode = initialMode
+                                )
+                            )
+                            LaunchedEffect(searchViewModel) {
+                                searchViewModel.snackbarMessages.collect { msg ->
+                                    snackbarHostState.showSnackbar(msg)
+                                }
+                            }
                             val searchState by searchViewModel.searchState.collectAsStateWithLifecycle()
                             val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
                             val searchHits by searchViewModel.searchHits.collectAsStateWithLifecycle()
@@ -234,16 +246,39 @@ private fun TaSaSApp(viewModel: MainViewModel, container: AppContainer) {
                                 workspaceTags = searchUiState.workspaceTags,
                                 allGlobalTags = searchUiState.allGlobalTags,
                                 workspaceColorGroups = searchUiState.workspaceColorGroups,
+                                allTagsByWorkspace = searchUiState.allTagsByWorkspace,
+                                colorGroupsByWorkspace = searchUiState.colorGroupsByWorkspace,
+                                workspaces = searchUiState.workspaces,
                                 wallpaperTagColors = preferences.wallpaperTagColors,
                                 showColorGroupNames = preferences.showColorGroupNames,
                                 hits = searchHits,
+                                fileTapAction = preferences.fileTapAction,
                                 alwaysAskOpenWith = preferences.alwaysAskOpenWith,
-                                onNavigateBack = { navController.popBackStack() },
+                                onNavigateBack = {
+                                    if (searchViewModel.hasModifiedTagFilter) {
+                                        val latest = searchViewModel.searchState.value
+                                        viewModel.onLibraryAction(
+                                            LibraryAction.ApplySearchTagSelection(
+                                                tagNames = latest.selectedTagNames,
+                                                filterMode = latest.filterMode
+                                            )
+                                        )
+                                    }
+                                    navController.popBackStack()
+                                },
                                 onQueryChange = searchViewModel::updateQuery,
                                 onToggleTag = searchViewModel::toggleTagName,
+                                onClearSelectedTags = searchViewModel::clearSelectedTags,
                                 onToggleColorKey = searchViewModel::toggleColorKey,
                                 onToggleMode = searchViewModel::toggleFilterMode,
-                                onToggleAllWorkspaces = searchViewModel::toggleAllWorkspaces
+                                onToggleAllWorkspaces = searchViewModel::toggleAllWorkspaces,
+                                onCreateOrAttachTag = searchViewModel::createOrAttachTag,
+                                onSetFileTags = searchViewModel::setFileTags,
+                                onAddFileToWorkspace = searchViewModel::addFileToWorkspace,
+                                onRemoveFileFromWorkspace = searchViewModel::removeFileFromWorkspace,
+                                onRelinkFile = { fileId, isDirectory ->
+                                    navController.navigate(Routes.relinkPicker(fileId, isDirectory))
+                                }
                             )
                         }
 

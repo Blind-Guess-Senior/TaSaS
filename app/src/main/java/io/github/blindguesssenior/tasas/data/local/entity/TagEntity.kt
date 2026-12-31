@@ -42,5 +42,7 @@ data class TagEntity(
     @ColumnInfo(name = "updated_at", defaultValue = "0")
     val updatedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "color_group_id")
-    val colorGroupId: Long? = null
+    val colorGroupId: Long? = null,
+    @ColumnInfo(name = "selection_count", defaultValue = "0")
+    val selectionCount: Int = 0
 )

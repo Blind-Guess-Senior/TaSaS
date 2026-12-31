@@ -18,6 +18,7 @@ enum class FileTapAction { OPEN_FILE, EDIT_TAGS }
 enum class TagSortOrder {
     NAME_ASC,
     COLOR,
+    SELECTION_FREQ_DESC,
     CREATED_DESC,
     UPDATED_DESC
 }
@@ -66,7 +67,8 @@ data class TagItem(
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val workspaceId: Long = 0L,
-    val childPath: String? = null
+    val childPath: String? = null,
+    val selectionCount: Int = 0
 )
 
 data class FileItem(

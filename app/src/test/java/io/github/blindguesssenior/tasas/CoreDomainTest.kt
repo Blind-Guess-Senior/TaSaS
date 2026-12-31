@@ -58,16 +58,28 @@ class CoreDomainTest {
     @Test fun searchQueryParserTagBindingResolversAndMimeFormatting() {
         val hashOnly = SearchQueryParser.parse("#todo")
         assertEquals("todo", hashOnly.activeHashPrefix)
-        assertFalse(SearchQueryParser.matches(fakeFile("todo_list.txt", "Archive"), hashOnly))
-        assertTrue(SearchQueryParser.matches(fakeFile("notes.txt", "TODO"), hashOnly))
+        assertEquals(listOf("todo"), hashOnly.tagOnlyTerms)
+        assertTrue(hashOnly.fileTerms.isEmpty())
+        assertTrue(SearchQueryParser.matches(fakeFile("todo_list.txt", "Archive"), hashOnly))
+        assertTrue(SearchQueryParser.matches(fakeFile("notes.txt", "Archive"), hashOnly))
+        assertTrue(SearchQueryParser.matchesTag("TODO", hashOnly))
+        assertFalse(SearchQueryParser.matchesTag("Archive", hashOnly))
+
+        val fileOnly = SearchQueryParser.parse("todo")
+        assertTrue(SearchQueryParser.matches(fakeFile("todo_list.txt", "Archive"), fileOnly))
+        assertFalse(SearchQueryParser.matches(fakeFile("notes.txt", "TODO"), fileOnly))
+        assertTrue(SearchQueryParser.matchesTag("Archive", fileOnly))
 
         val compound = SearchQueryParser.parse("#todo report")
         assertNull(compound.activeHashPrefix)
-        assertTrue(SearchQueryParser.matches(fakeFile("q4_report.pdf", "TODO", "Finance"), compound))
-        assertFalse(SearchQueryParser.matches(fakeFile("q4_report.pdf", "Finance"), compound))
+        assertTrue(SearchQueryParser.matches(fakeFile("q4_report.pdf", "Finance"), compound))
         assertFalse(SearchQueryParser.matches(fakeFile("other.pdf", "TODO"), compound))
+        assertTrue(SearchQueryParser.matchesTag("TODO", compound))
+        assertFalse(SearchQueryParser.matchesTag("Finance", compound))
         assertEquals("report", SearchQueryParser.stripTrailingHashToken("report #to"))
+        assertEquals("report", SearchQueryParser.stripTrailingHashToken("report #to "))
         assertEquals("", SearchQueryParser.stripTrailingHashToken("#to"))
+        assertEquals("#to report", SearchQueryParser.stripTrailingHashToken("#to report"))
         assertTrue(SearchQueryParser.matches(fakeFile("Any.TXT"), SearchQueryParser.parse("   ")))
 
         val tags = listOf(
@@ -119,6 +131,16 @@ class CoreDomainTest {
         )
         assertEquals(listOf("alpha", "zulu", "Beta"), TagSorting.sortTags(timed, TagSortOrder.CREATED_DESC, emptyMap()).map { it.name })
         assertEquals(listOf("alpha", "Beta", "zulu"), TagSorting.sortTags(timed, TagSortOrder.UPDATED_DESC, emptyMap()).map { it.name })
+        val freq = listOf(
+            tag(1, "zulu").copy(selectionCount = 3),
+            tag(2, "Beta").copy(selectionCount = 1),
+            tag(3, "alpha").copy(selectionCount = 3),
+            tag(4, "gamma").copy(selectionCount = 5)
+        )
+        assertEquals(
+            listOf("gamma", "alpha", "zulu", "Beta"),
+            TagSorting.sortTags(freq, TagSortOrder.SELECTION_FREQ_DESC, emptyMap()).map { it.name }
+        )
         assertEquals("group:2", TagSorting.colorBucketKey(tag(1, "G", red, 2), groups))
         assertEquals("argb:$red", TagSorting.colorBucketKey(tag(2, "D", red), groups))
         assertEquals("argb:$red", TagSorting.colorBucketKey(tag(3, "U", red, 99), groups))
