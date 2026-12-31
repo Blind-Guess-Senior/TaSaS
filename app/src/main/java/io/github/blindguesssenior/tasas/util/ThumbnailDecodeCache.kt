@@ -65,11 +65,16 @@ internal class ThumbnailDecodeCache(
     }
 
     fun put(key: String, bitmap: Bitmap) {
-        synchronized(cacheLock) {
+        val genAtPut = synchronized(cacheLock) {
             failures.remove(key)
             bitmaps.put(key, bitmap)
+            generation
         }
-        scope.launch { ThumbnailDiskCache.write(key, bitmap) }
+        scope.launch {
+            if (synchronized(cacheLock) { generation == genAtPut }) {
+                ThumbnailDiskCache.write(key, bitmap)
+            }
+        }
     }
 
     fun clear() = synchronized(cacheLock) {
@@ -141,17 +146,19 @@ internal class ThumbnailDecodeCache(
             }
         }
         if (useCache) {
-            synchronized(cacheLock) {
-                // An older decode must not repopulate RAM after a clear.
-                if (generationAtStart == generation && bitmaps.get(key) == null) {
+            val shouldPersist = synchronized(cacheLock) {
+                // An older decode must not repopulate RAM or disk after a clear.
+                val stillCurrent = generationAtStart == generation
+                if (stillCurrent && bitmaps.get(key) == null) {
                     if (bitmap != null) {
                         bitmaps.put(key, bitmap)
                     } else {
                         recordFailureLocked(key)
                     }
                 }
+                stillCurrent && bitmap != null
             }
-            if (bitmap != null) ThumbnailDiskCache.write(key, bitmap)
+            if (shouldPersist && bitmap != null) ThumbnailDiskCache.write(key, bitmap)
         }
         return bitmap
     }

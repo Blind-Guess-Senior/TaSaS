@@ -13,7 +13,7 @@ import java.io.File
 
 /**
  * Stateful fallback scrubbing session used when ExoPlayer cannot open, seek, or decode a video
- * stream. Reuses a single [MediaMetadataRetriever] and a warm [SoftwareVideoFrameDecoder.WarmSoftwareDecoder]
+ * stream. Reuses a single [MediaMetadataRetriever] and a warm [WarmSoftwareDecoder]
  * across requests, only demoting permanently to software when MMR fails persistently or returns
  * pure black where software rescues a real lit frame.
  */

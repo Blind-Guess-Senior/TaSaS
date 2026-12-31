@@ -325,7 +325,6 @@ internal class VideoFramePlayerController(
                 if (initialStagePendingRefine && isPrepared && seeks.isIdle()) {
                     initialStagePendingRefine = false
                     if (!checkedBlackIntro && initialTimestampMs == null) {
-                        awaitingBlackCheck = true
                         probeBlackIntroOrRefine()
                     } else {
                         seekTo(positionMs, PlayerSeekMode.EXACT)
@@ -434,6 +433,7 @@ internal class VideoFramePlayerController(
     }
 
     private fun cancelBlackIntroProbe() {
+        initialStagePendingRefine = false
         awaitingBlackCheck = false
         blackCheckJob?.cancel()
         blackCheckJob = null
@@ -492,7 +492,6 @@ internal class VideoFramePlayerController(
             } else if (initialStagePendingRefine && hasRenderedFrame) {
                 initialStagePendingRefine = false
                 if (!checkedBlackIntro && initialTimestampMs == null) {
-                    awaitingBlackCheck = true
                     probeBlackIntroOrRefine()
                 } else {
                     seekTo(positionMs, PlayerSeekMode.EXACT)

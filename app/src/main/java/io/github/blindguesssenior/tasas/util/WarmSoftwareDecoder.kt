@@ -63,6 +63,7 @@ internal class WarmSoftwareDecoder(private val file: File) {
             }
             null
         } catch (e: CancellationException) {
+            lastDecodedUs = Long.MIN_VALUE
             throw e
         } catch (_: Throwable) {
             null

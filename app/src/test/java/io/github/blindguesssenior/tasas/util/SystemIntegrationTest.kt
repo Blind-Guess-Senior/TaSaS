@@ -127,8 +127,8 @@ class SystemIntegrationTest {
         val jobA = launch { cache.getOrDecode("a") { started.complete(Unit); blocker.await(); dummyBitmap() } }
         started.await()
         val jobB = launch { cache.getOrDecode("b") { bInvoked.set(true); dummyBitmap() } }
-        runCurrent(); jobB.cancelAndJoin(); cache.clear(); blocker.complete(Unit); jobA.join()
-        assertTrue(!bInvoked.get() && cache.get("a") == null)
+        runCurrent(); jobB.cancelAndJoin(); cache.clear(); ThumbnailDiskCache.clearDisk(); blocker.complete(Unit); jobA.join()
+        assertTrue(!bInvoked.get() && cache.get("a") == null && ThumbnailDiskCache.read("a") == null)
         assertNull(cache.getOrDecode("flaky") { calls.incrementAndGet(); null })
         assertNull(cache.getOrDecode("flaky") { calls.incrementAndGet(); dummyBitmap() })
         assertEquals(1, calls.get())
